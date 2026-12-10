@@ -1,12 +1,1524 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ibcyc</title>
-<meta http-equiv="refresh" content="0; url=/start/">
-<style>html, body { background: #191919; }</style>
-<script>location.replace('/start/' + location.search + location.hash);</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Yu-Chia Chang</title>
+<!-- what search results and link previews show (the page itself is drawn on a canvas) -->
+<meta name="description" content="Yu-Chia Chang — CS student | I code, create, and occasionally make things look cool.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ibcyc.com/">
+<meta property="og:title" content="Yu-Chia Chang">
+<meta property="og:description" content="CS student | I code, create, and occasionally make things look cool.">
+<meta name="twitter:card" content="summary">
+<style>
+  :root {
+    --bg: #191919;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, "Courier New", monospace;
+  }
+  @view-transition { navigation: auto; }     /* soft crossfade between ibcyc.com pages */
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  canvas {
+    position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; cursor: pointer;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
+  /* everything is drawn on the canvas; this text is for screen readers and search */
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
 </head>
-<body></body>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+<h1 class="sr">Yu-Chia Chang</h1>
+<p class="sr">CS student | I code, create, and occasionally make things look cool.</p>
+<script>
+(() => {
+  // ── pixel lettering: one glyph pixel per character cell ──
+  // 7 rows above the baseline, 2 below for descenders. Vertical strokes are two cells wide
+  // because cells are about twice as tall as they are wide.
+  const GLYPHS = {
+    'Y': ['###    ###',
+          ' ##    ## ',
+          '  ##  ##  ',
+          '   ####   ',
+          '    ##    ',
+          '    ##    ',
+          '  ######  '],
+    'u': ['', '',
+          '###   ### ',
+          ' ##    ## ',
+          ' ##    ## ',
+          ' ##   ### ',
+          '  #### ###'],
+    '-': ['', '', '', '',
+          '######'],
+    'C': ['  ##### ',
+          ' ##   ##',
+          '##      ',
+          '##      ',
+          '##      ',
+          ' ##   ##',
+          '  ##### '],
+    'h': ['###      ',
+          ' ##      ',
+          ' ## ###  ',
+          ' ###  ## ',
+          ' ##   ## ',
+          ' ##   ## ',
+          '###   ###'],
+    'i': [' ## ',
+          '    ',
+          '### ',
+          ' ## ',
+          ' ## ',
+          ' ## ',
+          '####'],
+    'a': ['', '',
+          ' #####  ',
+          '     ## ',
+          ' ###### ',
+          '##   ## ',
+          ' ### ###'],
+    'n': ['', '',
+          '### ###  ',
+          ' ###  ## ',
+          ' ##   ## ',
+          ' ##   ## ',
+          '###   ###'],
+    'g': ['', '',
+          ' ### ###',
+          '##   ## ',
+          '##   ## ',
+          '##   ## ',
+          ' ###### ',
+          '     ## ',
+          ' #####  '],
+  };
+  const GLYPH_ROWS = 9, LINE_PITCH = 10, SPACE = 3, KERN = 1;
+
+  function bitmap(text) {
+    const out = Array.from({ length: GLYPH_ROWS }, () => []);
+    let x = 0;
+    [...text].forEach((chr, k) => {
+      if (k) x += KERN;
+      if (chr === ' ') { x += SPACE; return; }
+      const g = GLYPHS[chr];
+      const w = Math.max(...g.map(r => r.length));
+      for (let r = 0; r < g.length; r++)
+        for (let c = 0; c < g[r].length; c++) if (g[r][c] === '#') out[r][x + c] = true;
+      x += w;
+    });
+    let width = 0;
+    out.forEach(row => row.forEach((v, c) => { if (v) width = Math.max(width, c + 1); }));
+    return { rows: out, width };
+  }
+
+  const ONE_LINE = [bitmap('Yu-Chia Chang')];
+  const TWO_LINES = [bitmap('Yu-Chia'), bitmap('Chang')];
+
+  // ── the intro line: it cycles through three languages ──
+  const TAGS = [
+    'CS student | I code, create, and occasionally make things look cool.',
+    '資工系學生 | 寫程式、做創作，偶爾讓東西看起來很酷。',
+    'Étudiant en info | Je code, je crée, et parfois je rends ça stylé.',
+  ];
+  const TAG_FIRST = 7, TAG_EACH = 4;           // seconds: English stays longer the first time round
+  // CJK characters take two cells
+  const isWide = c => /[⺀-鿿　-〿豈-﫿＀-￯]/.test(c);
+  const tagCells = text => {
+    const out = [];
+    for (const c of text) {
+      if (isWide(c)) { out.push({ ch: c, w: 2 }); out.push({ ch: '', w: 0 }); }
+      else out.push({ ch: c, w: 1 });
+    }
+    return out;
+  };
+
+  // ── a small [ + ] under the intro, which opens into a row of links ──
+  const NAV = [{ label: 'About', href: '' }, { label: 'CV', href: '' }, { label: 'Project', href: '' }];  // pages to come
+  const NAV_GAP = 4, NAV_PAD = 2;
+  const NAV_SCALE = 1.4;                       // the [ + ] and its links are drawn this much larger than the grid
+
+  // ── the sapling at the bottom (click it and the big tree grows) ──
+  // hovered, it grows into the bigger one cell by cell through garble (same type size; both share the trunk column)
+  // a rounded crown widening downward, then the trunk under it (each symmetric about the trunk column)
+  // a small version of the big tree: leafy crown, branches reaching out under it, trunk, and a strip of ground
+  const SAPLING = [
+    '    &@%&@',
+    ' %&@&%@&%@&%',
+    '&@%&@\\|/%&@%&',
+    ' &%  \\|__&@%',
+    '      |',
+    ' _.,_/|\\_,._'];
+  const SAPLING_BIG = [
+    '      %&@&%@&%@',
+    '    &@%&@&%@&%@&%',
+    '   %&@&%@&%&@%&@%&',
+    '     &@%&\\||/%@&',
+    '          ||__%&@%&@%',
+    ' &@%&@%&\\\\||  &@%&@',
+    '%&@%&@%   ||',
+    '          ||',
+    '   _.,_._/||\\_.,_._'];
+  const SAP_TRUNK = 6, SAP_TRUNK_BIG = 10;
+
+  const MONO = getComputedStyle(document.documentElement).getPropertyValue('--mono');
+  const BGC = '#191919';
+  const BG = [25, 25, 25];
+  const GARB = '!#$%&*+-=?@^~<>/\\|{}[]()_;:01ABCDEFGHJKLMNPRSTUVXYZ23456789';
+  const AFTER = 0.22;                          // how bright the rain stays once the name is up
+
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+  const rnd = Math.random;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const TAU = Math.PI * 2;
+  const hash01 = i => (Math.imul(i + 1, 2654435761) >>> 0) / 4294967296;
+
+  // tones: gray, light, white, green, brown, blue
+  const T_GREEN = 3, T_BROWN = 4, T_BLUE = 5, T_YELLOW = 6;
+  const TONES = [[150, 150, 150], [200, 200, 200], [236, 236, 236], [111, 191, 94], [154, 122, 90], [92, 184, 255], [214, 205, 96]];
+  const LV = 40;
+  const PAL = TONES.map(t => Array.from({ length: LV + 1 }, (_, i) => {
+    const k = i / LV;
+    return `rgb(${BG.map((b, j) => Math.round(b + (t[j] - b) * k)).join(',')})`;
+  }));
+  const col = (tone, k) => PAL[tone][Math.round(clamp(k, 0, 1) * LV)];
+  const pickTone = () => { const r = rnd(); return r < 0.6 ? 0 : r < 0.86 ? 1 : r < 0.93 ? 2 : 3; };
+
+  let W, H, fs, cw, chh, oy0, cols, rows, n;
+  let ch, inten, decay, resid, tone, tw, twp;  // rain, per cell
+  let mask, maskStamp = 1;                     // cells the rain stays out of this frame
+  // the name, per cell. kind: 1 letter, 2 shadow
+  let fixCh, kind, hit, settle, gone, scrambleFrom;
+  let nameCells = [], nameRows = [0, 0];
+  let ox, oy, vx, vy, rid, movable = [];       // cells knocked loose by a ripple, springing home
+  let ripples = [], rippleId = 0, drops = [];
+  let state = 'rain', revealAt = 0, glitchT = 7, leaving = false;
+  let pointer = null, pointerKind = 'mouse';
+
+  // intro line: per column, what it showed, what it will show, and when it scrambles across
+  const tag = { r: 0, right: true, edge: 0, split: false, map: new Map(), cells: new Map(), idx: 0, nextAt: Infinity };
+  // nav
+  let navEls = [], navItems = [], navBox = null, navR = 0, navPivot = 0, navPivotX = 0;
+  let navOpen = false, navOpenedAt = 0, navCloseAt = Infinity, navReadyAt = Infinity;
+  let navHover = -1, navK = NAV.map(() => 0), navT = 0;
+  // sapling
+  const sap = { cx: 0, by: 0, hover: false, cells: [], readyAt: Infinity, gone: Infinity };
+
+  function layout() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    // size the canvas to exactly the visible area (100vh can be taller on phones), so taps line up
+    cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fs = W < 760 ? clamp(W / 46, 8, 13) : clamp(Math.min(W, H) / 58, 10, 15);
+    ctx.font = `${fs}px ${MONO}`;
+    cw = ctx.measureText('0').width || fs * 0.6;
+    chh = Math.round(fs * 1.12);
+    oy0 = (chh - fs) / 2;
+    cols = Math.ceil(W / cw); rows = Math.ceil(H / chh); n = cols * rows;
+
+    ch = Array.from({ length: n }, () => (rnd() < 0.5 ? '0' : '1'));
+    inten = new Float32Array(n);
+    decay = new Float32Array(n).fill(1);
+    resid = new Float32Array(n);
+    tone = new Uint8Array(n);
+    tw = new Float32Array(n);
+    twp = new Float32Array(n);
+    mask = new Uint32Array(n);
+    for (let i = 0; i < n; i++) { tw[i] = 0.3 + rnd() * 0.7; twp[i] = rnd() * 6.283; tone[i] = pickTone(); }
+    drops = Array.from({ length: cols }, () => []);
+    for (let c = 0; c < cols; c++) if (rnd() < 0.6) drops[c].push(newDrop(-rnd() * rows));
+
+    compose();
+    layoutTree();
+    layoutFish();
+
+    if (state === 'rain') {
+      for (let k = 0; k < 900; k++) update(0.05, -1);   // start with the screen already raining
+    } else {
+      // resized after the reveal: show everything straight away
+      hit.fill(0); settle.fill(0); scrambleFrom.fill(0);
+      setTag(tag.idx, 0, 'instant');
+      navReadyAt = 0;
+      for (const e of navEls) if (e.role === 'plus' || e.role === 'bracket') { e.hit = 0; e.settle = 0; }
+      sap.readyAt = 0;
+      for (const e of sap.cells) { e.hit = 0; e.settle = 0; }
+      if (tree.growAt !== Infinity) {                 // the tree is up: the [ + ] stays hidden
+        navReadyAt = Infinity;
+        for (const e of navEls) e.gone = 0;
+      }
+    }
+  }
+
+  function newDrop(y) {
+    const sp = 0.5 + rnd() * 1.1;           // rows per second: slow, like light rain
+    const len = 3 + rnd() * 6;              // bright trail length in rows
+    return { y, last: Math.floor(y), sp, k: Math.log(20) / (len / sp), tone: pickTone() };
+  }
+
+  // keep the rain out of a rectangle (in CSS pixels) for this frame
+  function markRect(x0, y0, x1, y1) {
+    const c0 = Math.max(0, Math.floor(x0 / cw)), c1 = Math.min(cols - 1, Math.floor(x1 / cw));
+    const r0 = Math.max(0, Math.floor(y0 / chh)), r1 = Math.min(rows - 1, Math.floor(y1 / chh));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) mask[r * cols + c] = maskStamp;
+  }
+
+  // ── name, intro line and [ + ], all as character cells ──
+  // Everything is centered.
+  function compose() {
+    fixCh = new Array(n).fill('');
+    kind = new Uint8Array(n);
+    hit = new Float32Array(n).fill(Infinity);
+    settle = new Float32Array(n);
+    gone = new Float32Array(n).fill(Infinity);
+    scrambleFrom = new Float32Array(n);
+    ox = new Float32Array(n); oy = new Float32Array(n);
+    vx = new Float32Array(n); vy = new Float32Array(n);
+    rid = new Int32Array(n);
+    ripples = [];
+
+    // one line when it fits, otherwise two; always centered
+    const lines = ONE_LINE[0].width <= cols * 0.92 ? ONE_LINE : TWO_LINES;
+    const nameW = Math.max(...lines.map(l => l.width));
+    const nameH = LINE_PITCH * (lines.length - 1) + GLYPH_ROWS;
+    const blockH = nameH + 2 + 4 + 2;               // name, intro, [ + ]
+    const left = Math.max(1, Math.round((cols - nameW) / 2));
+    // in the middle of the screen
+    const top = Math.max(1, Math.round(rows / 2 - blockH / 2));
+
+    const set = (r, c, chr, k) => {
+      if (r < 0 || r >= rows || c < 0 || c >= cols) return -1;
+      const i = r * cols + c;
+      if (kind[i] === 1 && k === 2) return -1;            // shadow never covers a letter
+      fixCh[i] = chr; kind[i] = k;
+      return i;
+    };
+    let r0 = rows, r1 = 0;
+    const placeLines = fn => lines.forEach((l, li) => {
+      const x0 = left + Math.round((nameW - l.width) / 2);
+      const y0 = top + li * LINE_PITCH;
+      l.rows.forEach((row, r) => row.forEach((on, c) => { if (on) fn(y0 + r, x0 + c); }));
+    });
+    placeLines((r, c) => { set(r, c, '#', 1); r0 = Math.min(r0, r); r1 = Math.max(r1, r); });
+    placeLines((r, c) => set(r + 1, c + 1, ':', 2));
+    nameRows = [r0, r1];
+    nameCells = [];
+    for (let i = 0; i < n; i++) if (kind[i]) nameCells.push(i);
+
+    // intro line
+    tag.r = top + nameH + 2;
+    tag.right = false;
+    tag.edge = left + nameW / 2;                     // middle, in columns
+    tag.map = new Map(); tag.cells = new Map();
+    // too wide for the screen (narrow phones): each language breaks onto two lines at the '|'
+    tag.split = TAGS.some(t => tagCells(t).length > cols - 2);
+
+    // [ + ]: centered under the intro
+    navR = tag.r + (tag.split ? 5 : 4);
+    composeNav((left + nameW / 2) * cw, false);
+
+    composeSapling();
+
+    movable = nameCells.slice();
+    const seen = new Set(movable);
+    const addMov = i => { if (i >= 0 && i < n && !seen.has(i)) { seen.add(i); movable.push(i); } };
+    for (let c = 0; c < cols * 2; c++) addMov(tag.r * cols + c);   // the intro's rows (their width changes)
+    for (const e of navEls) if (e.ch !== ' ') addMov(e.i);
+  }
+
+  // ── intro line ──
+  // mode 'reveal': each cell forms out of garble on its own; 'sweep': the switch scrambles across
+  // left to right; 'instant': no animation
+  // keys are cell indices, so a two-line intro works the same as one line
+  function setTag(idx, now, mode) {
+    const parts = tag.split ? TAGS[idx].split(' | ').map((t, k, a) => k < a.length - 1 ? t + ' |' : t) : [TAGS[idx]];
+    const next = new Map();
+    parts.forEach((t, line) => {
+      const cells = tagCells(t);
+      const L = cells.length;
+      const start = tag.right ? tag.edge - L : Math.round(tag.edge - L / 2);
+      cells.forEach((c, k) => {
+        const cc = start + k;
+        if (cc >= 0 && cc < cols) next.set((tag.r + line) * cols + cc, c);
+      });
+    });
+    const all = [...new Set([...tag.map.keys(), ...next.keys()])];
+    let lo = Infinity, hi = -Infinity;
+    for (const i of all) { lo = Math.min(lo, i % cols); hi = Math.max(hi, i % cols); }
+    const st = new Map();
+    for (const i of all) {
+      const c = i % cols;
+      let from, until;
+      if (mode === 'instant') { from = until = 0; }
+      else if (mode === 'reveal') { from = now + 0.55 + rnd() * 0.3; until = from + 0.3 + rnd() * 0.4; }
+      else { from = now + (c - lo) / Math.max(1, hi - lo) * 0.7; until = from + 0.08 + rnd() * 0.16; }
+      st.set(i, { old: mode === 'reveal' ? null : tag.map.get(i) || null, nu: next.get(i) || null, from, until });
+    }
+    // the two cells of a wide character switch together
+    for (const [i, s] of st) {
+      const pair = st.get(i + 1);
+      if (!pair || !((s.old && s.old.w === 2) || (s.nu && s.nu.w === 2))) continue;
+      const f = Math.min(s.from, pair.from), u = Math.max(s.until, pair.until);
+      s.from = pair.from = f; s.until = pair.until = u;
+    }
+    tag.cells = st; tag.map = next; tag.idx = idx;
+  }
+
+  // ── nav ──
+  // Nav columns are their own (larger) units. Right-anchored, ']' sits at unit 0 and stays put as the
+  // bar opens leftward; centered, the '+' sits at unit 0 and the brackets open evenly.
+  const navCw = () => cw * NAV_SCALE;
+  const navX = u => navPivotX + (u - navPivot) * navCw();
+  const navColAt = x => navPivot + (x - navPivotX) / navCw();
+  const navMidY = () => (navR + 0.5) * chh;
+
+  function composeNav(pivotX, right) {
+    navEls = []; navItems = [];
+    navOpen = false; navHover = -1; navCloseAt = Infinity; navT = 0;
+    const textW = NAV.reduce((s, it) => s + it.label.length, 0) + NAV_GAP * (NAV.length - 1);
+    let bw = textW + NAV_PAD * 2 + 2;
+    if (bw % 2 === 0) bw++;                        // odd, so a centered bar opens evenly
+    let s0, bc;
+    if (right) { s0 = -4; bc = -(bw - 1); navPivot = 1; }
+    else { s0 = -2; bc = -(bw - 1) / 2; navPivot = 0.5; }
+    navPivotX = pivotX;
+    const el = (c, chr, role, extra = {}) => {
+      const cc = clamp(Math.floor((navX(c) + navCw() / 2) / cw), 0, cols - 1);
+      return { i: clamp(navR, 0, rows - 1) * cols + cc, c, ch: chr, role, item: -1, hit: Infinity, settle: 0, gone: Infinity, ...extra };
+    };
+    let x = bc + 1 + NAV_PAD;
+    const labelAt = new Map();
+    NAV.forEach((it, k) => {
+      navItems[k] = { c0: x, c1: x + it.label.length - 1 };
+      for (let j = 0; j < it.label.length; j++) labelAt.set(x + j, [it.label[j], k]);
+      x += it.label.length + NAV_GAP;
+    });
+    for (let c = bc + 1; c < bc + bw - 1; c++) {
+      const L = labelAt.get(c);
+      const e = L ? el(c, L[0], 'label') : el(c, ' ', 'blank');
+      if (L) e.item = L[1];
+      navEls.push(e);
+    }
+    navEls.push(el(s0 + 2, '+', 'plus'));
+    navEls.push(el(s0, '[', 'bracket', { from: s0, to: bc }));
+    navEls.push(el(s0 + 4, ']', 'bracket', { from: s0 + 4, to: bc + bw - 1 }));
+    navBox = { s0, bc, bw };
+  }
+
+  const ease = t => t * t * (3 - 2 * t);
+  const bracketCol = e => e.from + (e.to - e.from) * ease(navT);
+
+  // where the pointer is on the nav: the [ + ], a link, or the bar's empty part
+  function navZone(x, y, now) {
+    if (!navBox || now < navReadyAt) return null;
+    const { s0, bc, bw } = navBox;
+    const c = navColAt(x);
+    if (Math.abs(y - navMidY()) > chh * NAV_SCALE * 0.95) return null;
+    if (!navOpen) return c >= s0 - 1 && c < s0 + 6 ? { zone: 'plus', item: -1 } : null;
+    if (c < bc - 1 || c >= bc + bw + 1) return null;
+    const item = navItems.findIndex(m => c >= m.c0 - 1.5 && c < m.c1 + 2.5);
+    return item >= 0 ? { zone: 'item', item } : { zone: 'bar', item: -1 };
+  }
+
+  function openNav(now) {
+    if (navOpen) return;
+    navOpen = true; navOpenedAt = now; navCloseAt = Infinity;
+    for (const e of navEls) {
+      if (e.role === 'plus' && now >= e.hit && now < e.gone) e.settle = e.gone = now + 0.04 + rnd() * 0.06;
+      // cells caught mid-close settle again instead of staying scrambled
+      if ((e.role === 'label' || e.role === 'blank') && now >= e.hit) e.settle = now + 0.08 + rnd() * 0.2;
+    }
+  }
+
+  function closeNav(now) {
+    if (!navOpen) return;
+    navOpen = false; navHover = -1; navCloseAt = Infinity;
+    // everything inside scrambles; the brackets sweep it away as they close
+    for (const e of navEls) if ((e.role === 'label' || e.role === 'blank') && now >= e.hit) e.settle = now + 10;
+  }
+
+  // per frame: move the brackets, and show exactly the cells between them
+  function stepNav(dt, now) {
+    if (!navBox || now < navReadyAt) return;
+    navT = clamp(navT + (navOpen ? dt / 0.32 : -dt / 0.26), 0, 1);
+    let lb = 0, rb = 0;
+    for (const e of navEls) if (e.role === 'bracket') { if (e.ch === '[') lb = bracketCol(e); else rb = bracketCol(e); }
+    for (const e of navEls) {
+      if (e.role === 'plus') {
+        // the + comes back once the brackets have nearly closed
+        if (!navOpen && navT < 0.15 && now >= e.gone) { e.hit = now; e.settle = now + 0.1 + rnd() * 0.12; e.gone = Infinity; }
+        continue;
+      }
+      if (e.role !== 'label' && e.role !== 'blank') continue;
+      const inside = navT > 0.04 && e.c > lb + 0.5 && e.c < rb - 0.5;
+      if (inside && e.hit === Infinity) {
+        e.hit = now;
+        e.settle = navOpen ? now + (e.role === 'label' ? 0.14 + rnd() * 0.22 : 0.05 + rnd() * 0.14) : now + 10;
+      } else if (!inside && e.hit !== Infinity) e.hit = Infinity;
+    }
+  }
+
+  // a link in the bar: leaves the page; links without a page yet just flicker
+  function activateNav(k, e, now) {
+    const it = NAV[k];
+    if (it.href) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) window.open(it.href, '_blank');
+      else leave(it.href);
+      return;
+    }
+    for (const el of navEls) if (el.item === k && el.role === 'label') el.settle = now + 0.15 + rnd() * 0.25;
+  }
+
+  // ── sapling ──
+  function composeSapling() {
+    sap.cx = W / 2;
+    sap.by = H - Math.max(4, chh * 0.6);          // the bottom of its roots
+    const keep = sap.cells.length ? sap.cells : null;
+    // one cell per position in either picture, counted from the foot of the trunk
+    const map = new Map();
+    const add = (art, trunk, which) => art.forEach((line, r) => [...line].forEach((chr, c) => {
+      if (chr === ' ') return;
+      const dr = art.length - 1 - r, dc = c - trunk, key = dr * 100 + dc;
+      let e = map.get(key);
+      if (!e) { e = { dr, dc, small: '', big: '', hit: Infinity, settle: 0, from: 0, until: 0, ox: 0, oy: 0, vx: 0, vy: 0, rid: 0 }; map.set(key, e); }
+      e[which] = chr;
+    }));
+    add(SAPLING, SAP_TRUNK, 'small');
+    add(SAPLING_BIG, SAP_TRUNK_BIG, 'big');
+    sap.cells = [...map.values()];
+    if (keep) sap.cells.forEach((e, k) => { if (keep[k]) Object.assign(e, { hit: keep[k].hit, settle: keep[k].settle, from: keep[k].from, until: keep[k].until }); });
+  }
+  function sapBox(big = sap.hover) {
+    const h = (big ? SAPLING_BIG.length : SAPLING.length) * chh, hw = (big ? 12 : 7) * cw;
+    return [sap.cx - hw, sap.by - h - chh * 0.4, sap.cx + hw, sap.by + 2];
+  }
+  // hover on/off: cells that change scramble, spreading out from the foot of the trunk (and back in)
+  function sapHover(on, now) {
+    sap.hover = on;
+    for (const e of sap.cells) {
+      if (e.small === e.big && rnd() > 0.3) continue;      // a few unchanged cells flicker too
+      const d = Math.hypot(e.dc * 0.5, e.dr);
+      e.from = now + (on ? d : 6 - d) * 0.035 + rnd() * 0.04;
+      e.until = e.from + 0.08 + rnd() * 0.12;
+    }
+  }
+  // what a sapling cell shows now: [character, scrambled] or null
+  function sapCell(e, k, now) {
+    if (now < e.hit || now >= sap.gone + (k % 5) * 0.06) return null;
+    const nu = sap.hover ? e.big : e.small, old = sap.hover ? e.small : e.big;
+    const chr = now < e.from ? old : nu;
+    const loose = Math.abs(e.ox) + Math.abs(e.oy) > 2.5;      // scrambled while knocked loose, like the name
+    const garb = (now >= e.from && now < e.until && !!(old || nu)) || (!!chr && (now < e.settle || now >= sap.gone || loose));
+    return garb || chr ? [chr || nu || old, garb] : null;
+  }
+  const inBox = (b, x, y) => b && x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
+  const sapReady = now => now >= sap.readyAt && now < sap.gone;
+
+  // ══════════════════════════════════════════════════════════════════
+  //  The tree (what used to be ibcyc.com/tree): built once, drawn at the
+  //  bottom of the page once the sapling is clicked. Drag to turn it.
+  // ══════════════════════════════════════════════════════════════════
+  function buildTreeModel() {
+    const W = 72, H = 32, CX = 36;
+    const GROUND = 30;
+    const GROUND_X0 = 8, GROUND_X1 = 63;
+
+    const GREENS  = ['#3f8a44', '#4f9a4a', '#5fae55', '#6fbf5e', '#86c86c', '#4a7f3c'];
+    const YELLOWS = ['#b9cf52', '#d2d35a', '#e2c75a'];
+    const WOOD = '#9a7a5a', WOOD_DARK = '#7d6248', GRASS = '#5f7a4c', DIRT = '#6b6256';
+    const LEAF_CH = '&&&%%@@*#o';
+    const leafColor = (r = Math.random) => r() < 0.14 ? pick(YELLOWS, r) : pick(GREENS, r);
+
+    let seed = 1116;
+    const srnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const rnd = Math.random;
+    function pick(a, r = rnd) { return a[(r() * a.length) | 0]; }
+
+    const ch   = Array.from({ length: H }, () => Array(W).fill(' '));
+    const col  = Array.from({ length: H }, () => Array(W).fill(''));
+    const kind = Array.from({ length: H }, () => Array(W).fill(0));
+    // extra bookkeeping for 3D (does not touch the random sequence)
+    const tag  = Array.from({ length: H }, () => Array(W).fill(null));
+    let curTag = null;
+    const set = (x, y, c, color, k) => {
+      if (x < 0 || x >= W || y < 0 || y >= H) return;
+      ch[y][x] = c; col[y][x] = color; kind[y][x] = k; tag[y][x] = curTag;
+    };
+    const isEmpty = (x, y) => x >= 0 && x < W && y >= 0 && y < H && kind[y][x] === 0;
+
+    // ground
+    for (let x = GROUND_X0; x <= GROUND_X1; x++) {
+      const r = srnd();
+      curTag = { t: 'ground' };
+      set(x, GROUND, r < 0.12 ? ',' : r < 0.2 ? '.' : '_', GRASS, 2);
+      curTag = { t: 'speck' };
+      if (srnd() < 0.07) set(x, GROUND - 1, srnd() < 0.5 ? "'" : ',', GRASS, 2);
+      if (srnd() < 0.18) set(x, GROUND + 1, srnd() < 0.5 ? '.' : '`', DIRT, 2);
+    }
+
+    // trunk
+    const T = 20;
+    const trunk = [];
+    const phase = srnd() * Math.PI;
+    for (let i = 0; i <= T; i++) {
+      trunk.push(CX + Math.round(Math.sin(i * 0.14 + phase) * 1.6 - Math.sin(phase) * 1.6));
+    }
+    for (let i = 0; i <= T; i++) {
+      const y = GROUND - 1 - i, x = trunk[i];
+      const dx = i ? x - trunk[i - 1] : 0;
+      const c = dx > 0 ? '/' : dx < 0 ? '\\' : '|';
+      const w = i < 6 ? 3 : i < 13 ? 2 : 1;
+      const x0 = w === 1 ? x : x - 1;
+      curTag = { t: 'trunk', cx: x0 + (w - 1) / 2, r: w === 3 ? 1.7 : w === 2 ? 1.2 : 0.7 };
+      for (let k = 0; k < w; k++) set(x0 + k, y, c, k === 0 && w > 1 ? WOOD_DARK : WOOD, 2);
+    }
+    curTag = { t: 'root' };
+    set(trunk[0] - 2, GROUND - 1, '/', WOOD_DARK, 2);
+    set(trunk[0] + 2, GROUND - 1, '\\', WOOD_DARK, 2);
+    set(trunk[0] - 3, GROUND, '_', WOOD_DARK, 2);
+    set(trunk[0] + 3, GROUND, '_', WOOD_DARK, 2);
+
+    // branches
+    const branches = [];
+    const branch = (i, dir, len, every) => {
+      const id = branches.length;
+      let x = trunk[i] + dir * (i < 13 ? 1 : 0), y = GROUND - 1 - i;
+      const b = { x0: x, y0: y };
+      branches.push(b);
+      for (let k = 1; k <= len; k++) {
+        x += dir;
+        curTag = { t: 'branch', id, f: k / len };
+        if (k % every === 0) { y--; set(x, y, dir > 0 ? '/' : '\\', WOOD, 2); }
+        else set(x, y, '_', WOOD, 2);
+      }
+      b.x1 = x; b.y1 = y;
+      return [x, y];
+    };
+
+    // foliage pads
+    const SHAPE = [0.85, 1, 0.95, 0.75, 0.45];
+    const pads = [];
+    const pad = (cx, cy, pw, ph, zc) => {
+      const id = pads.length;
+      pads.push({ cx, cy, pw, ph, zc });
+      curTag = { t: 'leaf', id };
+      for (let r = 0; r < ph; r++) {
+        const w = Math.round(pw * SHAPE[r] + (srnd() - 0.5) * 2);
+        for (let dc = -w; dc <= w; dc++) {
+          if (Math.abs(dc) > w - 2 && srnd() < 0.35) continue;
+          if (srnd() < 0.94 && isEmpty(cx + dc, cy - r)) set(cx + dc, cy - r, pick(LEAF_CH, srnd), leafColor(srnd), 1);
+        }
+      }
+      for (let dc = -pw + 2; dc <= pw - 2; dc++)
+        if (srnd() < 0.2 && isEmpty(cx + dc, cy + 1)) set(cx + dc, cy + 1, pick(LEAF_CH, srnd), leafColor(srnd), 1);
+    };
+
+    const tiers = [
+      [6, -1, 13, 4, 11, 4],
+      [7,  1, 13, 4, 11, 4],
+      [11, -1, 11, 3, 10, 4],
+      [12,  1, 11, 3, 10, 4],
+      [15, -1, 7, 3, 9, 4],
+      [16,  1, 7, 2, 8, 4],
+    ];
+    // how far each tier's pad sits in front of (−) or behind (+) the trunk — invisible from the front
+    const TIER_Z = [-9, 8, 9, -8, -5, 6];
+    const tips = tiers.map(([i, dir, len, every, pw, ph]) => [branch(i, dir, len, every), dir, pw, ph]);
+    tiers.forEach((_, n) => { branches[n].z1 = TIER_Z[n]; });
+    pad(trunk[T], GROUND - 1 - T, 11, 5, 0);
+    for (let n = tips.length - 1; n >= 0; n--) {
+      const [[x, y], dir, pw, ph] = tips[n];
+      pad(x - dir * 3, y, pw, ph, TIER_Z[n]);
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    //  2. Give every character a depth: each cell becomes a column of
+    //     points along z. The front-most point keeps the 2D character.
+    // ════════════════════════════════════════════════════════════════
+    let seed2 = 77;
+    const r2 = () => (seed2 = (seed2 * 1664525 + 1013904223) >>> 0) / 4294967296;
+
+    const COLORS = [...GREENS, ...YELLOWS, WOOD, WOOD_DARK, GRASS, DIRT];
+    const cIdx = c => COLORS.indexOf(c);
+    const FACT = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.08, 1.16, 1.24];
+    const REST_LV = 5;
+    const PAL = COLORS.map(h => FACT.map(f => {
+      const v = [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(h.slice(i, i + 2), 16) * f)));
+      return `rgb(${v.join(',')})`;
+    }));
+
+    const PXa = [], PRa = [], PZa = [], CHa = [], COa = [], BRa = [], CLa = [];
+    let nCols = 0;
+    const colFront = [];          // per column: index of its front point, for falling leaves
+    const addCol = (x, y, z0, z1, step, frontCh, frontCo, fill) => {
+      const cid = nCols++;
+      colFront.push(PXa.length);
+      for (let z = z0, first = true; z <= z1 + 1e-6; z += step, first = false) {
+        const [c, co] = first ? [frontCh, frontCo] : fill();
+        if (c === null) continue;
+        PXa.push(x - CX); PRa.push(y); PZa.push(z); CHa.push(c); COa.push(cIdx(co));
+        BRa.push(curBranch); CLa.push(cid);
+      }
+      return cid;
+    };
+    let curBranch = -1;
+    const leafCols = [];
+    const RG = 28;                                              // ground disc radius
+
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const tg = tag[y][x];
+      if (!tg || ch[y][x] === ' ') continue;
+      const c0 = ch[y][x], co0 = col[y][x];
+      curBranch = -1;
+      if (tg.t === 'leaf') {
+        const p = pads[tg.id];
+        const r = p.cy - y;
+        const w = r >= 0 && r < p.ph ? p.pw * SHAPE[r] : p.pw * 0.55;
+        const d = Math.sqrt(Math.max(0.6, w * w - (x - p.cx) * (x - p.cx)));
+        const cid = addCol(x, y, p.zc - d, p.zc + d, 0.7, c0, co0, () => [pick(LEAF_CH, r2), leafColor(r2)]);
+        leafCols.push({ cid, yellow: YELLOWS.includes(co0) });
+      } else if (tg.t === 'trunk') {
+        const dx = x - tg.cx;
+        const d = Math.sqrt(Math.max(0.2, tg.r * tg.r - dx * dx));
+        addCol(x, y, -d, d, 0.5, c0, co0, () => [c0, WOOD]);
+      } else if (tg.t === 'branch') {
+        const b = branches[tg.id];
+        const zc = (b.z1 || 0) * tg.f;
+        curBranch = tg.id;
+        addCol(x, y, zc - 0.45, zc + 0.45, 0.45, c0, co0, () => [c0, WOOD]);
+      } else if (tg.t === 'root') {
+        addCol(x, y, -0.8, 0.8, 0.8, c0, co0, () => [c0, WOOD_DARK]);
+      } else if (tg.t === 'ground') {
+        const R = Math.sqrt(Math.max(0, RG * RG - (x - CX) * (x - CX)));
+        addCol(x, y, -R, R, 1, c0, co0, () => r2() < 0.16 ? [pick('_.,_', r2), GRASS] : [null]);
+      } else {                                                  // single specks of grass / dirt
+        const R = Math.sqrt(Math.max(0, RG * RG - (x - CX) * (x - CX)));
+        const z = (r2() * 2 - 1) * R * 0.8;
+        addCol(x, y, z, z, 1, c0, co0, () => [null]);
+      }
+    }
+
+    const NP = PXa.length;
+    const PX = Float32Array.from(PXa), PR = Float32Array.from(PRa), PZ = Float32Array.from(PZa);
+    const CO = Int16Array.from(COa), BR = Int16Array.from(BRa), CL = Int32Array.from(CLa);
+    const CH = CHa;
+    const hidden = new Uint8Array(nCols);
+    return { W, H, CX, GROUND, RG, NP, PX, PR, PZ, CO, BR, CL, CH, hidden, leafCols, colFront, branches, PAL, REST_LV, FACT };
+  }
+  const T = buildTreeModel();
+  const PIV = 16;                                    // the tree tilts around this row
+  let TREE_TOP = T.H;                                // first row with anything on it
+  for (let i = 0; i < T.NP; i++) TREE_TOP = Math.min(TREE_TOP, Math.floor(T.PR[i]));
+  // the tree takes over from the sapling: points where the sapling stands come first, and it spreads
+  // outward from there (closing runs it the other way, back into the small sapling)
+  const growDelay = new Float32Array(T.NP), shutDelay = new Float32Array(T.NP);
+  const GROW_T = 1.2, CLOSE_T = 1.1;
+  function spreadFrom(box) {                          // per point: 0 inside the box, up to 1 at the farthest
+    const d = new Float32Array(T.NP);
+    let dMax = 1;
+    for (let i = 0; i < T.NP; i++) {
+      const x = tgx0 + (T.CX + T.PX[i] + TC0 + 0.5) * tcw, y = tgy0 + (T.PR[i] + TR0 + 0.5) * tchh;
+      d[i] = Math.hypot(Math.max(box[0] - x, 0, x - box[2]), Math.max(box[1] - y, 0, y - box[3]));
+      dMax = Math.max(dMax, d[i]);
+    }
+    for (let i = 0; i < T.NP; i++) d[i] /= dMax;
+    return d;
+  }
+  const GROW_GARBLE = 0.3;                           // each point shows as garble this long first
+
+  const tree = { growAt: Infinity, closeAt: Infinity, yaw: 0, pitch: 0, vel: 0, target: 0, falling: [],
+                 spawnAcc: 0, nextSpawn: 0.5, windT: 0, box: null, cy: 1, sy: 0, cp: 1, sp: 0 };
+  let tfs, tcw, tchh, TRr, TC0, TR0, tgx0, tgy0, TSC, TSR, tdepth, towner, tstamp, ttouched, tframe = 0;
+  const treeGrown = now => now >= tree.growAt + 0.6 && tree.closeAt === Infinity;
+  const closeDelay = i => shutDelay[i];
+
+  function layoutTree() {
+    ctx.font = `100px ${MONO}`;
+    const ratio = ctx.measureText('M').width / 100;
+    // as big as fits between the [ + ] and the bottom edge it stands on
+    // (the picture's top TREE_TOP rows are empty, so they may overlap)
+    const room = H - 2 - (navMidY() + chh * NAV_SCALE * 1.2);
+    tfs = Math.min(fs * 1.15, (W - 16) / T.W / ratio, (H * 0.46) / T.H / 1.15, room / (T.H - TREE_TOP) / 1.15);
+    tcw = tfs * ratio; tchh = tfs * 1.15; TRr = tchh / tcw;
+    const gl = (W - T.W * tcw) / 2, gt = H - 2 - T.H * tchh;
+    TC0 = Math.ceil(gl / tcw) + 1; TR0 = Math.ceil(gt / tchh) + 1;
+    tgx0 = gl - TC0 * tcw; tgy0 = gt - TR0 * tchh;
+    TSC = T.W + 2 * TC0 + 2; TSR = T.H + 2 * TR0 + 2;
+    tdepth = new Float32Array(TSC * TSR); towner = new Int32Array(TSC * TSR);
+    tstamp = new Int32Array(TSC * TSR); ttouched = new Int32Array(TSC * TSR);
+    ctx.font = `${fs}px ${MONO}`;
+  }
+
+  function growTree(now) {
+    if (tree.growAt !== Infinity) return;
+    tree.growAt = now;
+    // the big tree comes up right where the sapling is (as it looks now), and spreads out from there;
+    // the sapling's own characters scramble into it
+    const d = spreadFrom(sapBox());
+    for (let i = 0; i < T.NP; i++) growDelay[i] = d[i] * GROW_T + hash01(i) * 0.1;
+    sap.gone = now + 0.12;
+    // and the [ + ] (or the open bar) scrambles out of the way
+    closeNav(now);
+    navReadyAt = Infinity;
+    for (const e of navEls) if (now >= e.hit && now < e.gone) e.settle = e.gone = now + 0.05 + rnd() * 0.25;
+  }
+
+  // a click beside the tree: it scrambles back down into the sapling, and the [ + ] returns
+  function closeTree(now) {
+    if (!treeGrown(now)) return;
+    tree.closeAt = now;
+    if (drag) drag = null;
+    // it pulls in from the outside toward where the small sapling stands, which forms out of the last of it
+    const d = spreadFrom(sapBox(false));
+    for (let i = 0; i < T.NP; i++) shutDelay[i] = (1 - d[i]) * CLOSE_T * 0.8 + hash01(i) * 0.08;
+    sap.gone = Infinity;
+    sap.hover = false;
+    for (const e of sap.cells) {
+      e.hit = now + CLOSE_T * 0.72 + rnd() * 0.12; e.settle = e.hit + 0.15 + rnd() * 0.25;
+      e.from = e.until = 0; e.ox = e.oy = e.vx = e.vy = 0;
+    }
+    sap.readyAt = now + CLOSE_T + 0.2;
+    navT = 0; navOpen = false; navHover = -1; navCloseAt = Infinity;
+    for (const e of navEls) {
+      e.gone = Infinity;
+      if (e.role === 'plus' || e.role === 'bracket') { e.hit = now + 0.7 + rnd() * 0.25; e.settle = e.hit + 0.2 + rnd() * 0.3; }
+      else e.hit = Infinity;
+    }
+    navReadyAt = now + 1.3;
+  }
+  function treeClosed() {
+    tree.growAt = tree.closeAt = Infinity;
+    tree.falling = []; tree.yaw = tree.pitch = tree.vel = tree.target = 0;
+    tree.spawnAcc = 0; tree.box = null;
+  }
+
+  // world → [screen column, screen row, depth] on the tree's own grid
+  const tproj = (X, row, Z, out) => {
+    const { cy, sy, cp, sp } = tree;
+    const X1 = X * cy + Z * sy, Z1 = -X * sy + Z * cy;
+    const Yd = (row - PIV) * TRr;
+    out[0] = T.CX + X1;
+    out[1] = PIV + (Yd * cp - Z1 * sp) / TRr;
+    out[2] = Z1 * cp + Yd * sp;
+    return out;
+  };
+  const tpt = [0, 0, 0];
+
+  // depth-sort the tree's points into cells (nearest wins); keeps the rain out of them
+  function projectTree(now) {
+    if (now < tree.growAt) { tree.box = null; return 0; }
+    const cAge = now - tree.closeAt;                 // negative (or -Infinity) unless closing
+    if (cAge > CLOSE_T) { treeClosed(); return 0; }
+    const cy = Math.cos(tree.yaw), sy = Math.sin(tree.yaw), cp = Math.cos(tree.pitch), sp = Math.sin(tree.pitch);
+    Object.assign(tree, { cy, sy, cp, sp });
+    const age = now - tree.growAt;
+    tframe++;
+    let nT = 0;
+    for (let i = 0; i < T.NP; i++) {
+      if (T.hidden[T.CL[i]] || age < growDelay[i] || cAge > closeDelay(i)) continue;
+      const X = T.PX[i], Z = T.PZ[i];
+      const X1 = X * cy + Z * sy, Z1 = -X * sy + Z * cy;
+      const Yd = (T.PR[i] - PIV) * TRr;
+      const c = Math.round(T.CX + X1) + TC0;
+      const r = Math.round(PIV + (Yd * cp - Z1 * sp) / TRr) + TR0;
+      if (c < 0 || c >= TSC || r < 0 || r >= TSR) continue;
+      const dz = Z1 * cp + Yd * sp;
+      const idx = r * TSC + c;
+      if (tstamp[idx] !== tframe) { tstamp[idx] = tframe; tdepth[idx] = dz; towner[idx] = i; ttouched[nT++] = idx; }
+      else if (dz < tdepth[idx]) { tdepth[idx] = dz; towner[idx] = i; }
+    }
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (let k = 0; k < nT; k++) {
+      const idx = ttouched[k];
+      const x = tgx0 + (idx % TSC) * tcw, y = tgy0 + (idx / TSC | 0) * tchh;
+      markRect(x + 1, y + 1, x + tcw - 1, y + tchh - 1);
+      if (x < bx0) bx0 = x; if (y < by0) by0 = y;
+      if (x + tcw > bx1) bx1 = x + tcw; if (y + tchh > by1) by1 = y + tchh;
+    }
+    tree.box = nT ? [bx0, by0, bx1, by1] : null;
+    return nT;
+  }
+
+  function drawTree(now, nT) {
+    if (!nT && !tree.falling.length) return;
+    const { cy, sy, cp } = tree;
+    const age = now - tree.growAt;
+    // 0 at the front view → exact 2D colours and characters; grows as the tree turns
+    const turn = clamp(Math.abs(sy) * 3 + (1 - cy) * 1.5 + tree.pitch * 4, 0, 1);
+    // branch characters follow their on-screen direction while turning
+    const brCh = T.branches.map(b => {
+      const dx = b.x1 - b.x0, dz = b.z1 || 0, dyR = (b.y1 - b.y0) * TRr;
+      const sx = dx * cy + dz * sy, zr = -dx * sy + dz * cy;
+      const sdy = dyR * cp - zr * tree.sp;                     // + is down
+      if (Math.hypot(sx, sdy) < 1.2) return 'o';
+      const deg = Math.atan2(Math.abs(sdy), Math.abs(sx)) * 57.3;
+      return deg > 70 ? '|' : deg < 24 ? '_' : (sx * sdy < 0 ? '/' : '\\');
+    });
+    // each glyph clears its cell, so the fish passes behind the tree
+    ctx.fillStyle = BGC;
+    for (let k = 0; k < nT; k++) {
+      const idx = ttouched[k];
+      ctx.fillRect(tgx0 + (idx % TSC) * tcw, tgy0 + (idx / TSC | 0) * tchh, tcw + 0.5, tchh + 0.5);
+    }
+    ctx.font = `${tfs}px ${MONO}`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    let lastStyle = '';
+    for (let k = 0; k < nT; k++) {
+      const idx = ttouched[k], i = towner[idx];
+      let lv = T.REST_LV;
+      if (turn > 0) {
+        const f = 1 - turn * 0.45 * clamp(tdepth[idx] / 20, -1, 1);   // near = brighter, far = dimmer
+        lv = clamp(Math.round(T.REST_LV + (f - 1) / 0.1), 0, T.FACT.length - 1);
+      }
+      const style = T.PAL[T.CO[i]][lv];
+      if (style !== lastStyle) { ctx.fillStyle = style; lastStyle = style; }
+      const chr = age < growDelay[i] + GROW_GARBLE || now - tree.closeAt > closeDelay(i) - GROW_GARBLE ? garbChar(i + 3, now)
+        : T.BR[i] >= 0 && turn > 0.15 ? brCh[T.BR[i]] : T.CH[i];
+      ctx.fillText(chr, tgx0 + ((idx % TSC) + 0.5) * tcw, tgy0 + ((idx / TSC | 0) + 0.5) * tchh);
+    }
+    for (const L of tree.falling) {
+      tproj(L.x, L.row, L.z, tpt);
+      if (turn > 0.15) {
+        const c = Math.round(tpt[0]) + TC0, r = Math.round(tpt[1]) + TR0;
+        if (c >= 0 && c < TSC && r >= 0 && r < TSR) {
+          const idx = r * TSC + c;
+          if (tstamp[idx] === tframe && tdepth[idx] < tpt[2] - 1) continue;
+        }
+      }
+      const x = tgx0 + (tpt[0] + TC0 + 0.5) * tcw, y = tgy0 + (tpt[1] + TR0 + 0.5) * tchh;
+      ctx.save();
+      ctx.globalAlpha = L.op;
+      ctx.fillStyle = L.co;
+      ctx.translate(x, y);
+      ctx.rotate(L.rot);
+      ctx.fillText(L.ch, 0, 0);
+      ctx.restore();
+    }
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.font = `${fs}px ${MONO}`;
+  }
+
+  // falling leaves
+  function dropLeaf() {
+    for (let tries = 0; tries < 30; tries++) {
+      const L = T.leafCols[(rnd() * T.leafCols.length) | 0];
+      if (T.hidden[L.cid]) continue;
+      if (!L.yellow && rnd() < 0.55) continue;
+      const i = T.colFront[L.cid];
+      T.hidden[L.cid] = 1;
+      setTimeout(() => { T.hidden[L.cid] = 0; }, 7000 + rnd() * 14000);
+      tree.falling.push({
+        bx: T.PX[i], x: T.PX[i], row: T.PR[i], z: T.PZ[i] - 0.6, bz: T.PZ[i] - 0.6, t: 0,
+        vy: 1.6 + rnd() * 1.6, amp: 0.6 + rnd() * 1.4, freq: 1 + rnd() * 1.6,
+        zamp: 0.5 + rnd() * 1.5, p: rnd() * 6.283,
+        rot: rnd() * 6.283, vr: (rnd() - 0.5) * 4.5,
+        ch: T.CH[i], co: T.PAL[T.CO[i]][T.REST_LV], landed: false, rest: 0, op: 1,
+      });
+      return;
+    }
+  }
+
+  function updateTree(dt, now) {
+    if (now < tree.growAt) return;
+    const K = 16, C = 8;                                       // critically damped spring
+    if (!drag) {
+      tree.vel += (K * (tree.target - tree.yaw) - C * tree.vel) * dt;
+      tree.yaw += tree.vel * dt;
+      tree.pitch += (0 - tree.pitch) * (1 - Math.exp(-dt * 6));
+      if (Math.abs(tree.target - tree.yaw) < 1e-3 && Math.abs(tree.vel) < 1e-2) { tree.yaw = tree.target = 0; tree.vel = 0; }
+      if (tree.pitch < 1e-3) tree.pitch = 0;
+    }
+    if (now - tree.growAt < 1.9) return;                       // leaves start once it has grown
+    const closing = tree.closeAt !== Infinity;
+    if (closing) for (const L of tree.falling) L.op -= dt * 2.5; // leaves fade with it
+    tree.windT += dt;
+    const wind = Math.sin(tree.windT * 0.23) * 0.5 + Math.sin(tree.windT * 0.71) * 0.25;
+    tree.spawnAcc += dt;
+    if (!closing && tree.spawnAcc >= tree.nextSpawn) { tree.spawnAcc = 0; tree.nextSpawn = 0.35 + rnd() * 1.1; dropLeaf(); }
+    for (let i = tree.falling.length - 1; i >= 0; i--) {
+      const L = tree.falling[i];
+      L.t += dt;
+      if (!L.landed) {
+        L.row += L.vy * dt;
+        L.bx += wind * dt;
+        L.x = L.bx + Math.sin(L.p + L.t * L.freq) * L.amp;
+        L.z = L.bz + Math.cos(L.p * 1.7 + L.t * L.freq * 0.8) * L.zamp;
+        L.rot += L.vr * dt;
+        if (L.row >= T.GROUND - 0.15 && L.x * L.x + L.z * L.z < T.RG * T.RG) {
+          L.row = T.GROUND - 0.15; L.rot = Math.round(L.rot / Math.PI) * Math.PI; L.landed = true; L.rest = 2.5 + rnd() * 4;
+        } else if (L.row > T.H + 2) L.op -= dt;
+      } else {
+        L.rest -= dt;
+        if (L.rest <= 0) L.op -= dt * 0.5;
+      }
+      if (L.op <= 0) tree.falling.splice(i, 1);
+    }
+  }
+
+  // drag to turn; on release it settles back to the front view. A tap shakes a few leaves loose.
+  let drag = null;
+  function startDrag(e) {
+    drag = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY, lastT: performance.now(), moved: 0, vel: 0 };
+    tree.vel = 0;
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+  function dragMove(e) {
+    if (e.pointerId !== drag.id) return;
+    const now = performance.now(), dx = e.clientX - drag.lastX, dy = e.clientY - drag.lastY;
+    const k = 3.2 / Math.max(320, Math.min(W, H));
+    tree.yaw -= dx * k;
+    tree.pitch = clamp(tree.pitch + dy * k * 0.5, 0, 0.35);
+    const dt = Math.max(1, now - drag.lastT) / 1000;
+    drag.vel = drag.vel * 0.6 + (-dx * k / dt) * 0.4;
+    drag.moved += Math.abs(dx) + Math.abs(dy);
+    drag.lastX = e.clientX; drag.lastY = e.clientY; drag.lastT = now;
+  }
+  function endDrag(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    const d = drag;
+    drag = null;
+    if (d.moved < 6) { for (let i = 0; i < 14; i++) dropLeaf(); return; }
+    tree.vel = performance.now() - d.lastT > 80 ? 0 : clamp(d.vel, -8, 8);
+    tree.target = Math.round((tree.yaw + tree.vel * 0.35) / TAU) * TAU;   // nearest front view in the flick's direction
+  }
+
+  // ══════════════════════════════════════════════════════════════════
+  //  The fish (what used to be ibcyc.com/fish), swimming behind it all
+  // ══════════════════════════════════════════════════════════════════
+  const FISH_ON = false;                           // the fish: switched off for now (true brings it back)
+  const FISH = '><(((o>';                          // tail ... nose
+  const NF = FISH.length;
+  const FISH_COL = '#5cb8ff';
+  const FISH_A = 0.62;                             // a little dim: it swims behind the rain
+  const fish = { x: 0, y: 0, a: 0, v: 0, w: 0, phase: 0, flipK: 0, flipT: 0, placed: false };
+  let ffs = 20, fcw = 12, fTarget = null, fTargetT = 0, fIdle = 0, fishAt = Infinity;
+  const bubbles = [];
+  let bubbleT = 3, burst = 0, burstT = 0;
+  const fishLen = () => (NF - 1) * fcw * 1.06 * 1.15;
+
+  function layoutFish() {
+    ffs = clamp(Math.min(W, H) / 40, 14, 24);
+    ctx.font = `${ffs}px ${MONO}`;
+    fcw = ctx.measureText('o').width || ffs * 0.6;
+    ctx.font = `${fs}px ${MONO}`;
+    if (!fish.placed) { fish.x = W * 0.28; fish.y = H * 0.66; fish.v = ffs * 2; fish.placed = true; }
+    fish.x = clamp(fish.x, ffs, W - ffs); fish.y = clamp(fish.y, ffs, H - ffs);
+  }
+
+  function newFishTarget() {
+    const mx = Math.max(ffs * 3, fishLen() * 0.8), my = ffs * 3;
+    let tx = fish.x;
+    for (let i = 0; i < 6 && Math.abs(tx - fish.x) < W * 0.25; i++) tx = mx + rnd() * (W - 2 * mx);
+    const ty = clamp(fish.y + (rnd() - 0.5) * H * 0.4, my, H - my);
+    fTarget = { x: tx, y: ty };
+    fTargetT = 6 + rnd() * 6;
+  }
+
+  function updateFish(dt, now) {
+    if (now < fishAt) return;
+    if (fIdle > 0) fIdle -= dt;
+    if (!fTarget || fTargetT <= 0) newFishTarget();
+    fTargetT -= dt;
+    const tx = fTarget.x, ty = fTarget.y;
+    if (Math.abs(tx - fish.x) < ffs * 2) { fTarget = null; if (rnd() < 0.4) fIdle = 1.5 + rnd() * 2.5; }
+    // steering: limited turn rate, mostly level, eases speed
+    const dx = tx - fish.x, dy = ty - fish.y, d = Math.hypot(dx, dy);
+    let want = Math.atan2(dy, dx);
+    const lim = 0.35;
+    want = Math.cos(want) >= 0 ? clamp(want, -lim, lim)
+         : (want > 0 ? Math.max(want, Math.PI - lim) : Math.min(want, -Math.PI + lim));
+    const diff = ((want - fish.a) % TAU + TAU * 1.5) % TAU - Math.PI;
+    const wT = clamp(diff * 2.5, -1.6, 1.6);
+    fish.w += (wT - fish.w) * Math.min(1, dt * 4);
+    fish.a = (fish.a + fish.w * dt + TAU * 1.5) % TAU - Math.PI;
+    let vT = fIdle > 0 ? 0 : ffs * 2.6 * Math.min(1, d / (ffs * 4) + 0.35);
+    vT *= 1 - Math.min(0.55, Math.abs(diff) * 0.3);
+    fish.v += (vT - fish.v) * Math.min(1, dt * 1.2);
+    fish.x += Math.cos(fish.a) * fish.v * dt;
+    fish.y += Math.sin(fish.a) * fish.v * dt;
+    // glyphs swap to their mirror image (so the fish is never upside down) only near straight up/down
+    const c = Math.cos(fish.a);
+    if (c < -0.12) fish.flipT = 1; else if (c > 0.12) fish.flipT = 0;
+    fish.flipK += clamp(fish.flipT - fish.flipK, -dt * 5, dt * 5);
+    fish.x = clamp(fish.x, ffs, W - ffs);
+    fish.y = clamp(fish.y, ffs, H - ffs * 0.8);
+    fish.phase += dt * (2.2 + fish.v / ffs * 0.9);   // tail beat: faster when swimming faster
+
+    // now and then a few bubbles from the mouth
+    bubbleT -= dt;
+    if (bubbleT <= 0) { burst = 1 + Math.floor(rnd() * 3); burstT = 0; bubbleT = 5 + rnd() * 8; }
+    if (burst > 0) {
+      burstT -= dt;
+      if (burstT <= 0) {
+        bubbles.push({ x: fish.x + Math.cos(fish.a) * ffs * 0.3, y: fish.y - ffs * 0.2, vy: ffs * (1.4 + rnd() * 0.8),
+                       ph: rnd() * TAU, s: 0.45 + rnd() * 0.25, age: 0, life: 4 + rnd() * 5 });
+        burst--; burstT = 0.22 + rnd() * 0.2;
+      }
+    }
+    for (let i = bubbles.length - 1; i >= 0; i--) {
+      const b = bubbles[i];
+      b.age += dt;
+      b.vy += ffs * 0.4 * dt;
+      b.y -= b.vy * dt;
+      b.x += Math.sin(b.age * 3 + b.ph) * ffs * 0.35 * dt;
+      if (b.y < -ffs || b.age > b.life) bubbles.splice(i, 1);
+    }
+  }
+
+  // the body's points (nose at the front, tail swinging)
+  function fishGlyphs(now) {
+    if (now < fishAt) return null;
+    const f = ffs * 1.15, step = fcw * 1.06 * 1.15, L = (NF - 1) * step;
+    const amp = f * (0.16 + 0.2 * Math.min(1, fish.v / (ffs * 4)));
+    const bend = clamp(fish.w * 0.18, -0.35, 0.35);  // the tail trails on the outside of a turn
+    const pts = [];
+    for (let i = 0; i < NF; i++) {
+      const sN = (NF - 1 - i) / (NF - 1);            // 0 at nose, 1 at tail
+      pts.push([-sN * L - step * 0.45,
+                amp * (0.12 * sN + 0.88 * sN * sN) * Math.sin(fish.phase - sN * 2.4) + bend * sN * sN * L]);
+    }
+    return { pts, f };
+  }
+
+  function drawFish(now, g) {
+    if (!g) return;
+    const { pts, f } = g;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = FISH_COL;
+    for (const b of bubbles) {
+      ctx.globalAlpha = FISH_A * 0.6 * Math.min(1, b.age * 5, (b.life - b.age) / 0.6);
+      ctx.font = `${ffs * b.s * 1.2}px ${MONO}`;
+      ctx.fillText('o', b.x, b.y);
+    }
+    ctx.save();
+    ctx.translate(fish.x, fish.y);
+    ctx.rotate(fish.a);
+    ctx.font = `${f}px ${MONO}`;
+    const k = fish.flipK, age = now - fishAt;
+    for (let i = 0; i < NF; i++) {
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(NF - 1, i + 1)];
+      const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+      // forms out of garble, like everything else here
+      const g = age < 0.2 + hash01(900000 + i) * 0.95 ? garbChar(900000 + i, now) : FISH[i];
+      ctx.save();
+      ctx.translate(pts[i][0], pts[i][1]);
+      ctx.rotate(ang);
+      if (k < 1) { ctx.globalAlpha = FISH_A * (1 - k); ctx.fillText(g, 0, 0); }
+      if (k > 0) { ctx.globalAlpha = FISH_A * k; ctx.scale(1, -1); ctx.fillText(g, 0, 0); }
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `${fs}px ${MONO}`;
+  }
+
+  // ── click: the rain where the name sits turns to garble, then into the name ──
+  function reveal(now) {
+    state = 'reveal';
+    revealAt = now;
+    try { sessionStorage.setItem('ibcyc-revealed', '1'); } catch (_) {}
+    for (const i of nameCells) { hit[i] = now + rnd() * 0.25; settle[i] = hit[i] + 0.4 + rnd() * 0.6; }
+    setTag(0, now, 'reveal');
+    tag.nextAt = now + 1.2 + TAG_FIRST;
+    for (const e of navEls) if (e.role === 'plus' || e.role === 'bracket') { e.hit = now + 1.3 + rnd() * 0.25; e.settle = e.hit + 0.2 + rnd() * 0.3; }
+    navReadyAt = now + 1.9;
+    for (const e of sap.cells) { e.hit = now + 1.5 + rnd() * 0.3; e.settle = e.hit + 0.2 + rnd() * 0.35; }
+    sap.readyAt = now + 2.2;
+    if (FISH_ON) fishAt = now + 4;                    // about three seconds after the name is up
+  }
+
+  const RIPPLE_SPEED = 220, RIPPLE_LIFE = 1.2;
+  // pointer position in canvas coordinates
+  const local = e => {
+    const r = cv.getBoundingClientRect();
+    return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height];
+  };
+  cv.addEventListener('pointerdown', e => {
+    const now = performance.now() / 1000;
+    pointerKind = e.pointerType;
+    const [x, y] = local(e);
+    if (e.pointerType !== 'touch') pointer = { x, y };
+    if (state === 'rain') { reveal(now); return; }
+    const z = navZone(x, y, now);
+    if (z) {
+      if (z.zone === 'plus') openNav(now);                  // a tap (or click) on the [ + ] opens it too
+      else if (z.zone === 'bar' && e.pointerType === 'touch') closeNav(now);  // tap the bar's blank part to close
+      return;                                               // links fire on click; no ripple here
+    }
+    if (navOpen && e.pointerType === 'touch') closeNav(now); // on phones, a tap elsewhere closes it
+    if (treeGrown(now)) {
+      if (inBox(tree.box, x, y)) { startDrag(e); return; }
+      closeTree(now);                                       // a click beside it folds it away (and still ripples)
+    }
+    if (sapReady(now) && inBox(sapBox(), x, y)) { growTree(now); return; }
+    ripples.push({ x, y, t0: now, id: ++rippleId });
+    if (ripples.length > 4) ripples.shift();
+  });
+  cv.addEventListener('pointermove', e => {
+    pointerKind = e.pointerType;
+    if (drag) { dragMove(e); return; }
+    if (e.pointerType === 'touch') return;                  // touch has no hover
+    const [x, y] = local(e);
+    pointer = { x, y };
+  });
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+  cv.addEventListener('pointerleave', () => { if (!drag) pointer = null; });
+  cv.addEventListener('click', e => {
+    const now = performance.now() / 1000;
+    if (leaving) return;
+    const [x, y] = local(e);
+    const z = navZone(x, y, now);
+    if (z && z.zone === 'item' && now - navOpenedAt > 0.35) activateNav(z.item, e, now);  // not the tap that opened it
+  });
+  // leaving: everything scrambles and melts back into the rain, then the next page forms out of it
+  function leave(href) {
+    const now = performance.now() / 1000;
+    leaving = true;
+    scrambleFrom.fill(0);
+    for (const i of nameCells) { settle[i] = now + 0.05 + rnd() * 0.3; gone[i] = settle[i]; }
+    for (const el of navEls) if (now >= el.hit && now < el.gone) el.settle = el.gone = now + 0.05 + rnd() * 0.3;
+    setTimeout(() => { location.href = href; }, 420);
+  }
+  // coming back with the browser's back button: show the page as it was
+  addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    leaving = false;
+    gone.fill(Infinity); settle.fill(0); scrambleFrom.fill(0);
+    navOpen = false; navHover = -1; navCloseAt = Infinity; navT = 0;
+    for (const el of navEls) {
+      if (el.role === 'plus' || el.role === 'bracket') { el.hit = 0; el.settle = 0; el.gone = Infinity; }
+      else { el.hit = Infinity; el.gone = Infinity; }
+    }
+  });
+
+  const garbChar = (i, now) => {
+    const h = (Math.imul(i, 2654435761) ^ Math.imul(Math.floor(now * 15), 40503)) >>> 0;
+    return GARB[h % GARB.length];
+  };
+
+  function update(dt, now) {
+    for (let c = 0; c < cols; c++) {
+      const list = drops[c];
+      for (let d = list.length - 1; d >= 0; d--) {
+        const D = list[d];
+        D.y += D.sp * dt;
+        const yi = Math.floor(D.y);
+        for (let r = D.last + 1; r <= yi; r++) {
+          if (r < 0 || r >= rows) continue;
+          const i = r * cols + c;
+          ch[i] = rnd() < 0.5 ? '0' : '1';
+          inten[i] = 1; decay[i] = D.k; tone[i] = D.tone;
+          resid[i] = Math.max(resid[i], 0.22 + rnd() * 0.16);   // leaves a faint digit behind
+        }
+        D.last = yi;
+        if (D.y > rows + 2) list.splice(d, 1);
+      }
+      if (list.length < 3 && rnd() < dt * 0.25) {
+        const lastY = list.length ? list[list.length - 1].y : Infinity;
+        if (lastY > rows * 0.3) list.push(newDrop(-rnd() * 4));
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      if (inten[i] > 0.01) inten[i] *= Math.exp(-decay[i] * dt); else inten[i] = 0;
+      if (resid[i] > 0.01) resid[i] *= Math.exp(-0.16 * dt); else resid[i] = 0;
+    }
+    for (let k = 0; k < n * dt * 0.012; k++) {
+      const i = (rnd() * n) | 0;
+      resid[i] = Math.max(resid[i], 0.12 + rnd() * 0.18);
+      if (!inten[i]) tone[i] = pickTone();
+    }
+    for (let k = 0; k < n * dt * 0.05; k++) {
+      const i = (rnd() * n) | 0;
+      ch[i] = ch[i] === '0' ? '1' : '0';
+    }
+    if (now < 0) return;
+
+    // intro line: switch language now and then
+    if (state !== 'rain' && now >= tag.nextAt) {
+      setTag((tag.idx + 1) % TAGS.length, now, 'sweep');
+      tag.nextAt = now + TAG_EACH;
+    }
+
+    // nav: with a mouse, hovering the [ + ] opens it; it folds back shortly after the pointer leaves
+    const z = pointer ? navZone(pointer.x, pointer.y, now) : null;
+    if (pointerKind !== 'touch' && !leaving) {
+      if (z && z.zone === 'plus') openNav(now);
+      if (navOpen) {
+        if (z) navCloseAt = Infinity;
+        else if (navCloseAt === Infinity) navCloseAt = now + 0.35;
+        if (now >= navCloseAt) closeNav(now);
+      }
+    }
+    const nh = navOpen && z && z.zone === 'item' && now - navOpenedAt > 0.3 ? z.item : -1;
+    if (nh >= 0 && nh !== navHover) {                         // a link flickers as you reach it
+      for (const el of navEls) if (el.item === nh && el.role === 'label') el.settle = Math.max(el.settle, now + 0.04 + rnd() * 0.16);
+    }
+    navHover = nh;
+    for (let k = 0; k < navK.length; k++) navK[k] += ((navHover === k ? 1 : 0) - navK[k]) * Math.min(1, dt * 10);
+    stepNav(dt, now);
+
+    // sapling: grows a little under the mouse, through garble
+    const sh = !!(pointerKind !== 'touch' && sapReady(now) && pointer && inBox(sapBox(), pointer.x, pointer.y));
+    if (sapReady(now) && sh !== sap.hover) sapHover(sh, now);
+
+    updateTree(dt, now);
+    updateFish(dt, now);
+
+    const overTree = pointer && treeGrown(now) && inBox(tree.box, pointer.x, pointer.y);
+    cv.style.cursor = drag ? 'grabbing' : state === 'rain' || sap.hover || (z && z.zone !== 'bar') ? 'pointer' : overTree ? 'grab' : 'default';
+
+    // ripples: as the ring passes a cell, nudge it outward; a spring pulls it home
+    ripples = ripples.filter(R => now - R.t0 < RIPPLE_LIFE);
+    for (const R of ripples) {
+      const age = now - R.t0, rad = age * RIPPLE_SPEED;
+      const push = 105 * Math.pow(1 - age / RIPPLE_LIFE, 1.5);
+      if (push < 15) continue;
+      for (const i of movable) {
+        if (rid[i] === R.id || now < settle[i]) continue;
+        const dx = (i % cols + 0.5) * cw - R.x, dy = ((i / cols | 0) + 0.5) * chh - R.y;
+        const d = Math.hypot(dx, dy);
+        if (d > rad) continue;
+        rid[i] = R.id;
+        const a = Math.atan2(dy, dx) + (rnd() - 0.5) * 1.2;
+        const s = push * (0.5 + rnd() * 0.7);
+        vx[i] += Math.cos(a) * s; vy[i] += Math.sin(a) * s;
+      }
+    }
+    const K = 55, C = 11;
+    for (const i of movable) {
+      if (!vx[i] && !vy[i] && !ox[i] && !oy[i]) continue;
+      vx[i] += (-K * ox[i] - C * vx[i]) * dt; vy[i] += (-K * oy[i] - C * vy[i]) * dt;
+      ox[i] += vx[i] * dt; oy[i] += vy[i] * dt;
+      if (Math.abs(ox[i]) + Math.abs(oy[i]) < 0.05 && Math.abs(vx[i]) + Math.abs(vy[i]) < 0.5) ox[i] = oy[i] = vx[i] = vy[i] = 0;
+    }
+    // the sapling's characters get knocked about the same way
+    for (let k = 0; k < sap.cells.length; k++) {
+      const e = sap.cells[k];
+      if (!sapCell(e, k, now)) continue;
+      const ex = sap.cx + e.dc * cw, ey = sap.by - (e.dr + 0.5) * chh;
+      for (const R of ripples) {
+        const age = now - R.t0, push = 105 * Math.pow(1 - age / RIPPLE_LIFE, 1.5);
+        if (push < 15 || e.rid === R.id) continue;
+        const dx = ex - R.x, dy = ey - R.y;
+        if (Math.hypot(dx, dy) > age * RIPPLE_SPEED) continue;
+        e.rid = R.id;
+        const a = Math.atan2(dy, dx) + (rnd() - 0.5) * 1.2, sp = push * (0.5 + rnd() * 0.7);
+        e.vx += Math.cos(a) * sp; e.vy += Math.sin(a) * sp;
+      }
+      if (!e.vx && !e.vy && !e.ox && !e.oy) continue;
+      e.vx += (-K * e.ox - C * e.vx) * dt; e.vy += (-K * e.oy - C * e.vy) * dt;
+      e.ox += e.vx * dt; e.oy += e.vy * dt;
+      if (Math.abs(e.ox) + Math.abs(e.oy) < 0.05 && Math.abs(e.vx) + Math.abs(e.vy) < 0.5) e.ox = e.oy = e.vx = e.vy = 0;
+    }
+
+    if (state === 'reveal' && now - revealAt > 3) state = 'done';
+    if (state === 'done') {
+      // once in a while a band of garble sweeps diagonally across the name, top-left to bottom-right
+      glitchT -= dt;
+      if (glitchT <= 0) {
+        glitchT = 10 + rnd() * 8;
+        sweepName(now);
+      }
+    }
+  }
+
+  // rows count double, since cells are about twice as tall as wide: the band then runs at 45 degrees
+  function sweepName(now) {
+    let c0 = cols, r0 = rows, dMax = 1;
+    for (const i of nameCells) { c0 = Math.min(c0, i % cols); r0 = Math.min(r0, (i / cols) | 0); }
+    const d = i => (i % cols - c0) + (((i / cols) | 0) - r0) * 2;
+    for (const i of nameCells) dMax = Math.max(dMax, d(i));
+    const SWEEP = 1.2;                               // seconds for the band to cross the whole name
+    for (const i of nameCells) {
+      if (now < settle[i]) continue;                 // already busy (forming, or knocked loose)
+      scrambleFrom[i] = now + (d(i) / dMax) * SWEEP;
+      settle[i] = scrambleFrom[i] + 0.1 + rnd() * 0.12;
+    }
+  }
+
+  const loose = i => Math.abs(ox[i]) + Math.abs(oy[i]) > 2.5;
+
+  // back to front: fish, rain, tree, sapling, then the name, intro and [ + ] on top
+  // (each foreground glyph clears its own cell first, so what is behind never shows through it)
+  function draw(now) {
+    ctx.fillStyle = BGC;
+    ctx.fillRect(0, 0, W, H);
+    maskStamp++;
+    const nT = projectTree(now);                     // also keeps the rain out of the tree
+    sap.cells.forEach((e, k) => {                    // the rain stays out of the sapling's cells
+      if (!sapCell(e, k, now)) return;
+      const x = sap.cx + (e.dc - 0.5) * cw, y = sap.by - (e.dr + 1) * chh;
+      markRect(x + 1, y + 1, x + cw - 1, y + chh - 1);
+    });
+
+    // which intro cells show, and what
+    const tagShow = [];
+    for (const [i, s] of tag.cells) {
+      let v = null, garb = false;
+      if (now < s.from) v = s.old;
+      else if (now < s.until) garb = (s.old && s.old.ch.trim()) || (s.nu && s.nu.ch.trim()) || (s.old && s.old.w === 0) || (s.nu && s.nu.w === 0);
+      else v = s.nu;
+      if (!garb && (!v || (v.w === 1 && v.ch === ' '))) continue;
+      if (i < n) mask[i] = maskStamp;
+      // the right half of a wide character is drawn by its left half (clearing it here would cut the glyph)
+      if (!garb && v.w === 0) continue;
+      tagShow.push([i, v, garb]);
+    }
+    // the nav keeps a strip clear, as wide as whatever of it is showing
+    let nLo = Infinity, nHi = -Infinity;
+    for (const e of navEls) {
+      if (now < e.hit || now >= e.gone) continue;
+      const u = e.role === 'bracket' ? bracketCol(e) : e.c;
+      nLo = Math.min(nLo, u); nHi = Math.max(nHi, u);
+    }
+    if (nLo <= nHi) markRect(navX(nLo), navMidY() - chh * 1.3, navX(nHi) + navCw(), navMidY() + chh * 1.3);
+
+    // the fish swims behind the rain
+    drawFish(now, fishGlyphs(now));
+
+    // rain
+    ctx.font = `${fs}px ${MONO}`;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    const dim = state === 'rain' ? 1 : 1 - (1 - AFTER) * clamp((now - revealAt) / 1.4, 0, 1);
+    const rings = ripples.map(R => {
+      const age = now - R.t0;
+      return { x: R.x, y: R.y, rad: age * RIPPLE_SPEED, k: 0.32 * Math.pow(1 - age / RIPPLE_LIFE, 1.5) };
+    });
+    const SIG2 = 2 * (chh * 0.7) ** 2;
+    for (let r = 0; r < rows; r++) {
+      const y = r * chh + oy0;
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (mask[i] === maskStamp) continue;
+        if (kind[i] && now >= hit[i] && now < gone[i]) continue;
+        const x = c * cw;
+        // faint digits shimmer in and out; passing streams light them up (never glaring)
+        const shimmer = 0.45 + 0.55 * Math.sin(now * tw[i] + twp[i]);
+        let k = Math.max(inten[i] * 0.7, resid[i] * shimmer) * dim;
+        for (const g of rings) {                 // a ripple lights the digits along its ring
+          const dx = x + cw / 2 - g.x, dy = y + chh / 2 - g.y;
+          const e = Math.hypot(dx, dy) - g.rad;
+          if (e * e < SIG2 * 4) k = Math.max(k, g.k * Math.exp(-e * e / SIG2));
+        }
+        if (k < 0.025) continue;
+        ctx.fillStyle = col(inten[i] > 0.92 ? 1 : tone[i], k);
+        ctx.fillText(ch[i], x, y);
+      }
+    }
+
+    drawTree(now, nT);
+    drawSapling(now);
+
+    // the name
+    ctx.font = `${fs}px ${MONO}`;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    const vis = [];
+    for (const i of nameCells) if (now >= hit[i] && now < gone[i]) vis.push(i);
+    ctx.fillStyle = BGC;
+    for (const i of vis) ctx.fillRect((i % cols) * cw + ox[i], ((i / cols) | 0) * chh + oy[i], cw + 0.5, chh + 0.5);
+    for (const i of vis) {
+      const px = (i % cols) * cw + ox[i], py = ((i / cols) | 0) * chh + oy0 + oy[i];
+      if ((now < settle[i] && now >= scrambleFrom[i]) || (kind[i] !== 2 && loose(i))) {
+        // scrambled while forming, or while knocked loose; snaps back home as itself
+        ctx.fillStyle = col((i % 7) ? 1 : 3, kind[i] === 2 ? 0.5 : 0.85);
+        ctx.fillText(garbChar(i, now), px, py);
+        continue;
+      }
+      ctx.fillStyle = kind[i] === 1 ? col(2, 0.95) : col(0, 0.4);
+      ctx.fillText(fixCh[i], px, py);
+    }
+
+    // the intro line
+    for (const [i, v, garb] of tagShow) {
+      const px = (i % cols) * cw + ox[i], py = ((i / cols) | 0) * chh + oy[i];
+      ctx.fillStyle = BGC;
+      ctx.fillRect(px, py, cw * (v && v.w === 2 ? 2 : 1) + 0.5, chh + 0.5);
+      if (garb || loose(i)) {
+        ctx.fillStyle = col((i % 7) ? 1 : 3, 0.7);
+        ctx.fillText(garbChar(i, now), px, py + oy0);
+      } else if (v.w === 2) {
+        ctx.fillStyle = col(1, 0.62);
+        ctx.fillText(v.ch, px + cw - fs / 2, py + oy0);
+      } else if (v.w === 1) {
+        ctx.fillStyle = col(1, 0.62);
+        ctx.fillText(v.ch, px, py + oy0);
+      }
+    }
+
+    // the nav, in its larger type (one glyph per column, even while the + and the links hand over)
+    ctx.font = `${fs * NAV_SCALE}px ${MONO}`;
+    const ny = navMidY() - fs * NAV_SCALE / 2;
+    const drawn = new Set();
+    for (const e of navEls) {
+      const i = e.i;
+      if (now < e.hit || now >= e.gone) continue;
+      const lz = loose(i);
+      if (e.role === 'bracket') {                  // slides between columns, so it is drawn on its own
+        ctx.fillStyle = col(1, 0.6);
+        ctx.fillText(now < e.settle || lz ? garbChar(i, now) : e.ch, navX(bracketCol(e)) + ox[i], ny + oy[i]);
+        continue;
+      }
+      if (drawn.has(e.c)) continue;
+      drawn.add(e.c);
+      const px = navX(e.c) + ox[i], py = ny + oy[i];
+      if (now < e.settle || lz) {
+        if (e.role === 'blank' && !navOpen) continue;
+        ctx.fillStyle = e.role === 'blank' ? col(1, 0.32) : col((i % 7) ? 1 : 3, 0.8);
+        ctx.fillText(garbChar(i, now), px, py);
+        continue;
+      }
+      if (e.ch === ' ') continue;
+      ctx.fillStyle = e.role === 'plus' ? col(1, 0.6) : col(2, 0.72 + 0.28 * navK[e.item]);
+      ctx.fillText(e.ch, px, py);
+    }
+    ctx.font = `${fs}px ${MONO}`;
+  }
+
+  function drawSapling(now) {
+    if (now >= sap.gone + 0.4) return;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    for (let k = 0; k < sap.cells.length; k++) {
+      const e = sap.cells[k], v = sapCell(e, k, now);
+      if (!v) continue;
+      const [chr, garb] = v;
+      // the bottom row is ground; wood is brown; leaves are greens with the odd yellow, like the big tree
+      const h = hash01(e.dr * 131 + e.dc + 40);
+      const ground = e.dr === 0 && '_.,'.includes(chr);
+      const t = ground ? T_GREEN : '|/\\_'.includes(chr) ? T_BROWN : h < 0.13 ? T_YELLOW : T_GREEN;
+      const x = sap.cx + (e.dc - 0.5) * cw + e.ox, y = sap.by - (e.dr + 1) * chh + e.oy;
+      ctx.fillStyle = col(t, garb ? 0.55 : ground ? 0.45 : t === T_BROWN ? 1 : 0.72 + h * 0.26);
+      ctx.fillText(garb ? garbChar(7000 + k, now) : chr, x, y);
+    }
+  }
+
+  layout();
+  addEventListener('resize', layout);
+  let seen = false;
+  try { seen = sessionStorage.getItem('ibcyc-revealed') === '1'; } catch (_) {}
+  // first visit: a click forms it sooner, but it forms on its own after a couple of seconds
+  setTimeout(() => { if (state === 'rain') reveal(performance.now() / 1000); }, seen ? 350 : 2200);
+  let last = performance.now();
+  const frame = t => {
+    const dt = Math.min((t - last) / 1000, 0.05);
+    last = t;
+    const now = t / 1000;
+    update(dt, now);
+    draw(now);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
 </html>
