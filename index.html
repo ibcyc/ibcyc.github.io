@@ -233,7 +233,6 @@
 
     compose();
     layoutTree();
-    layoutFish();
     layoutKoi();
 
     if (state === 'rain') {
@@ -861,7 +860,7 @@
       const deg = Math.atan2(Math.abs(sdy), Math.abs(sx)) * 57.3;
       return deg > 70 ? '|' : deg < 24 ? '_' : (sx * sdy < 0 ? '/' : '\\');
     });
-    // each glyph clears its cell, so the fish passes behind the tree
+    // each glyph clears its cell, so the koi pass behind the tree
     ctx.fillStyle = BGC;
     for (let k = 0; k < nT; k++) {
       const idx = ttouched[k];
@@ -1503,139 +1502,6 @@
     ctx.font = `${fs}px ${MONO}`;
   }
 
-  // ══════════════════════════════════════════════════════════════════
-  //  The fish (what used to be ibcyc.com/fish), swimming behind it all
-  // ══════════════════════════════════════════════════════════════════
-  const FISH_ON = false;                           // the fish: switched off for now (true brings it back)
-  const FISH = '><(((o>';                          // tail ... nose
-  const NF = FISH.length;
-  const FISH_COL = '#5cb8ff';
-  const FISH_A = 0.62;                             // a little dim: it swims behind the rain
-  const fish = { x: 0, y: 0, a: 0, v: 0, w: 0, phase: 0, flipK: 0, flipT: 0, placed: false };
-  let ffs = 20, fcw = 12, fTarget = null, fTargetT = 0, fIdle = 0, fishAt = Infinity;
-  const bubbles = [];
-  let bubbleT = 3, burst = 0, burstT = 0;
-  const fishLen = () => (NF - 1) * fcw * 1.06 * 1.15;
-
-  function layoutFish() {
-    ffs = clamp(Math.min(W, H) / 40, 14, 24);
-    ctx.font = `${ffs}px ${MONO}`;
-    fcw = ctx.measureText('o').width || ffs * 0.6;
-    ctx.font = `${fs}px ${MONO}`;
-    if (!fish.placed) { fish.x = W * 0.28; fish.y = H * 0.66; fish.v = ffs * 2; fish.placed = true; }
-    fish.x = clamp(fish.x, ffs, W - ffs); fish.y = clamp(fish.y, ffs, H - ffs);
-  }
-
-  function newFishTarget() {
-    const mx = Math.max(ffs * 3, fishLen() * 0.8), my = ffs * 3;
-    let tx = fish.x;
-    for (let i = 0; i < 6 && Math.abs(tx - fish.x) < W * 0.25; i++) tx = mx + rnd() * (W - 2 * mx);
-    const ty = clamp(fish.y + (rnd() - 0.5) * H * 0.4, my, H - my);
-    fTarget = { x: tx, y: ty };
-    fTargetT = 6 + rnd() * 6;
-  }
-
-  function updateFish(dt, now) {
-    if (now < fishAt) return;
-    if (fIdle > 0) fIdle -= dt;
-    if (!fTarget || fTargetT <= 0) newFishTarget();
-    fTargetT -= dt;
-    const tx = fTarget.x, ty = fTarget.y;
-    if (Math.abs(tx - fish.x) < ffs * 2) { fTarget = null; if (rnd() < 0.4) fIdle = 1.5 + rnd() * 2.5; }
-    // steering: limited turn rate, mostly level, eases speed
-    const dx = tx - fish.x, dy = ty - fish.y, d = Math.hypot(dx, dy);
-    let want = Math.atan2(dy, dx);
-    const lim = 0.35;
-    want = Math.cos(want) >= 0 ? clamp(want, -lim, lim)
-         : (want > 0 ? Math.max(want, Math.PI - lim) : Math.min(want, -Math.PI + lim));
-    const diff = ((want - fish.a) % TAU + TAU * 1.5) % TAU - Math.PI;
-    const wT = clamp(diff * 2.5, -1.6, 1.6);
-    fish.w += (wT - fish.w) * Math.min(1, dt * 4);
-    fish.a = (fish.a + fish.w * dt + TAU * 1.5) % TAU - Math.PI;
-    let vT = fIdle > 0 ? 0 : ffs * 2.6 * Math.min(1, d / (ffs * 4) + 0.35);
-    vT *= 1 - Math.min(0.55, Math.abs(diff) * 0.3);
-    fish.v += (vT - fish.v) * Math.min(1, dt * 1.2);
-    fish.x += Math.cos(fish.a) * fish.v * dt;
-    fish.y += Math.sin(fish.a) * fish.v * dt;
-    // glyphs swap to their mirror image (so the fish is never upside down) only near straight up/down
-    const c = Math.cos(fish.a);
-    if (c < -0.12) fish.flipT = 1; else if (c > 0.12) fish.flipT = 0;
-    fish.flipK += clamp(fish.flipT - fish.flipK, -dt * 5, dt * 5);
-    fish.x = clamp(fish.x, ffs, W - ffs);
-    fish.y = clamp(fish.y, ffs, H - ffs * 0.8);
-    fish.phase += dt * (2.2 + fish.v / ffs * 0.9);   // tail beat: faster when swimming faster
-
-    // now and then a few bubbles from the mouth
-    bubbleT -= dt;
-    if (bubbleT <= 0) { burst = 1 + Math.floor(rnd() * 3); burstT = 0; bubbleT = 5 + rnd() * 8; }
-    if (burst > 0) {
-      burstT -= dt;
-      if (burstT <= 0) {
-        bubbles.push({ x: fish.x + Math.cos(fish.a) * ffs * 0.3, y: fish.y - ffs * 0.2, vy: ffs * (1.4 + rnd() * 0.8),
-                       ph: rnd() * TAU, s: 0.45 + rnd() * 0.25, age: 0, life: 4 + rnd() * 5 });
-        burst--; burstT = 0.22 + rnd() * 0.2;
-      }
-    }
-    for (let i = bubbles.length - 1; i >= 0; i--) {
-      const b = bubbles[i];
-      b.age += dt;
-      b.vy += ffs * 0.4 * dt;
-      b.y -= b.vy * dt;
-      b.x += Math.sin(b.age * 3 + b.ph) * ffs * 0.35 * dt;
-      if (b.y < -ffs || b.age > b.life) bubbles.splice(i, 1);
-    }
-  }
-
-  // the body's points (nose at the front, tail swinging)
-  function fishGlyphs(now) {
-    if (now < fishAt) return null;
-    const f = ffs * 1.15, step = fcw * 1.06 * 1.15, L = (NF - 1) * step;
-    const amp = f * (0.16 + 0.2 * Math.min(1, fish.v / (ffs * 4)));
-    const bend = clamp(fish.w * 0.18, -0.35, 0.35);  // the tail trails on the outside of a turn
-    const pts = [];
-    for (let i = 0; i < NF; i++) {
-      const sN = (NF - 1 - i) / (NF - 1);            // 0 at nose, 1 at tail
-      pts.push([-sN * L - step * 0.45,
-                amp * (0.12 * sN + 0.88 * sN * sN) * Math.sin(fish.phase - sN * 2.4) + bend * sN * sN * L]);
-    }
-    return { pts, f };
-  }
-
-  function drawFish(now, g) {
-    if (!g) return;
-    const { pts, f } = g;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = FISH_COL;
-    for (const b of bubbles) {
-      ctx.globalAlpha = FISH_A * 0.6 * Math.min(1, b.age * 5, (b.life - b.age) / 0.6);
-      ctx.font = `${ffs * b.s * 1.2}px ${MONO}`;
-      ctx.fillText('o', b.x, b.y);
-    }
-    ctx.save();
-    ctx.translate(fish.x, fish.y);
-    ctx.rotate(fish.a);
-    ctx.font = `${f}px ${MONO}`;
-    const k = fish.flipK, age = now - fishAt;
-    for (let i = 0; i < NF; i++) {
-      const p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(NF - 1, i + 1)];
-      const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
-      // forms out of garble, like everything else here
-      const g = age < 0.2 + hash01(900000 + i) * 0.95 ? garbChar(900000 + i, now) : FISH[i];
-      ctx.save();
-      ctx.translate(pts[i][0], pts[i][1]);
-      ctx.rotate(ang);
-      if (k < 1) { ctx.globalAlpha = FISH_A * (1 - k); ctx.fillText(g, 0, 0); }
-      if (k > 0) { ctx.globalAlpha = FISH_A * k; ctx.scale(1, -1); ctx.fillText(g, 0, 0); }
-      ctx.restore();
-    }
-    ctx.restore();
-    ctx.globalAlpha = 1;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.font = `${fs}px ${MONO}`;
-  }
-
   // ── click: the rain where the name sits turns to garble, then into the name ──
   function reveal(now) {
     state = 'reveal';
@@ -1649,7 +1515,6 @@
     for (const e of sap.cells) { e.hit = now + 1.5 + rnd() * 0.3; e.settle = e.hit + 0.2 + rnd() * 0.35; }
     sap.readyAt = now + 2.2;
     if (KOI_ON) koiAt = now + 3.5;                     // the koi form a little after the name
-    if (FISH_ON) fishAt = now + 4;                    // about three seconds after the name is up
   }
 
   const RIPPLE_SPEED = 220, RIPPLE_LIFE = 1.2;
@@ -1791,7 +1656,6 @@
     if (sapReady(now) && sh !== sap.hover) sapHover(sh, now);
 
     updateTree(dt, now);
-    updateFish(dt, now);
     updateKoi(dt, now);
 
     const overTree = pointer && treeGrown(now) && inBox(tree.box, pointer.x, pointer.y);
@@ -1868,7 +1732,7 @@
 
   const loose = i => Math.abs(ox[i]) + Math.abs(oy[i]) > 2.5;
 
-  // back to front: fish, rain, tree, sapling, then the name, intro and [ + ] on top
+  // back to front: koi, rain, tree, sapling, then the name, intro and [ + ] on top
   // (each foreground glyph clears its own cell first, so what is behind never shows through it)
   function draw(now) {
     ctx.fillStyle = BGC;
@@ -1904,9 +1768,8 @@
     if (nLo <= nHi) markRect(navX(nLo), navMidY() - chh * 1.3, navX(nHi) + navCw(), navMidY() + chh * 1.3);
     maskMusic(now);
 
-    // the koi (and the fish) swim behind the rain
+    // the koi swim behind the rain
     drawKoi(now);
-    drawFish(now, fishGlyphs(now));
 
     // rain
     ctx.font = `${fs}px ${MONO}`;
