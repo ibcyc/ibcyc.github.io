@@ -234,6 +234,7 @@
     compose();
     layoutTree();
     layoutFish();
+    layoutKoi();
 
     if (state === 'rain') {
       for (let k = 0; k < 900; k++) update(0.05, -1);   // start with the screen already raining
@@ -283,7 +284,7 @@
     const lines = ONE_LINE[0].width <= cols * 0.92 ? ONE_LINE : TWO_LINES;
     const nameW = Math.max(...lines.map(l => l.width));
     const nameH = LINE_PITCH * (lines.length - 1) + GLYPH_ROWS;
-    const blockH = nameH + 2 + 4 + 2;               // name, intro, [ + ]
+    const blockH = nameH + 2 + 4 + 4 + 2;           // name, intro, [ + ], the note
     const left = Math.max(1, Math.round((cols - nameW) / 2));
     // in the middle of the screen
     const top = Math.max(1, Math.round(rows / 2 - blockH / 2));
@@ -318,6 +319,10 @@
     // [ + ]: centered under the intro
     navR = tag.r + (tag.split ? 5 : 4);
     composeNav((left + nameW / 2) * cw, false);
+    composeMusic(left + nameW / 2);
+    // the koi swim deeper (fainter) under the text block
+    const blockW = Math.max(nameW, ...TAGS.map(t => Math.min(cols, tagCells(t).length)));
+    koiShy = [(cols - blockW) / 2 * cw - cw, (top - 1) * chh, (cols + blockW) / 2 * cw + cw, (mus.r + 2) * chh];
 
     composeSapling();
 
@@ -987,6 +992,518 @@
   }
 
   // ══════════════════════════════════════════════════════════════════
+  //  Music: an original ambient piece, written here and played live with
+  //  Web Audio (no recordings, nobody else's song). Soft chords drift through
+  //  four changes; quiet bell notes fall now and then, like drops.
+  // ══════════════════════════════════════════════════════════════════
+  const Music = (() => {
+    const VOL = 0.4;                               // quiet by default (about -35 dB)
+    const FADE_IN = 3, FADE_OUT = 1.8;
+    const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+    // D major 9, B minor 9, G major 7, A add 9: each held for one bar of eight seconds
+    const CHORDS = [[50, 57, 61, 64, 66], [47, 54, 57, 61, 62], [43, 50, 54, 59, 61], [45, 52, 57, 59, 64]];
+    const BELLS = [62, 64, 66, 69, 71, 74, 76, 78, 81];   // D major pentatonic
+    const BAR = 8;
+    let ac = null, bus, master, timer = null, stopT = null, nextBar = 0, nextBell = 0, bar = 0;
+
+    function room(sec) {                           // a soft, generated reverb tail
+      const len = Math.floor(ac.sampleRate * sec), b = ac.createBuffer(2, len, ac.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = b.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.8);
+      }
+      return b;
+    }
+    function init() {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      master = ac.createGain(); master.gain.value = 0;
+      const tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2400; tone.Q.value = 0.4;
+      const verb = ac.createConvolver(); verb.buffer = room(3.4);
+      const wet = ac.createGain(); wet.gain.value = 0.6;
+      const dry = ac.createGain(); dry.gain.value = 0.65;
+      bus = ac.createGain();
+      bus.connect(dry); bus.connect(verb); verb.connect(wet);
+      dry.connect(tone); wet.connect(tone); tone.connect(master); master.connect(ac.destination);
+    }
+    function voice(type, f, detune, t0, t1, peak, attack, release) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.value = f; o.detune.value = detune;
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + attack);
+      g.gain.setValueAtTime(peak, t1);
+      g.gain.linearRampToValueAtTime(0, t1 + release);
+      o.connect(g); g.connect(bus);
+      o.start(t0); o.stop(t1 + release + 0.1);
+    }
+    function chord(notes, t) {
+      notes.forEach((m, j) => {
+        const f = mtof(m), pk = 0.028 - j * 0.002;
+        voice('sine', f, -5, t, t + BAR, pk, 2.6, 3);
+        voice('triangle', f, 6, t + 0.15, t + BAR, pk * 0.5, 2.6, 3);
+      });
+      voice('sine', mtof(notes[0] - 12), 0, t, t + BAR, 0.05, 2, 3);     // a low root under it
+    }
+    function bell(t) {
+      const m = BELLS[Math.floor(Math.random() * BELLS.length)];
+      [[0, 1], [0.42, 0.35]].forEach(([d, k]) => {                       // the note and one soft echo
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.value = mtof(m);
+        g.gain.setValueAtTime(0, t + d);
+        g.gain.linearRampToValueAtTime(0.045 * k, t + d + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + d + 2.4);
+        o.connect(g); g.connect(bus);
+        o.start(t + d); o.stop(t + d + 2.5);
+      });
+    }
+    function schedule() {                          // keep about two seconds of music queued
+      const t = ac.currentTime + 2;
+      while (nextBar < t) { chord(CHORDS[bar++ % CHORDS.length], nextBar); nextBar += BAR; }
+      while (nextBell < t) {
+        if (Math.random() < 0.55) bell(nextBell);
+        nextBell += [0.5, 0.75, 1, 1.5, 2][Math.floor(Math.random() * 5)];
+      }
+    }
+    function ramp(to, sec) {
+      const g = master.gain, t = ac.currentTime;
+      g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(to, t + sec);
+    }
+    return {
+      start() {
+        if (!ac) init();
+        ac.resume();
+        clearTimeout(stopT);
+        if (!timer) {
+          nextBar = ac.currentTime + 0.05; nextBell = ac.currentTime + 3; bar = 0;
+          schedule(); timer = setInterval(schedule, 250);
+        }
+        ramp(VOL, FADE_IN);
+      },
+      stop() {
+        if (!ac) return;
+        ramp(0, FADE_OUT);
+        clearTimeout(stopT);
+        stopT = setTimeout(() => { clearInterval(timer); timer = null; ac.suspend(); }, FADE_OUT * 1000 + 300);
+      },
+    };
+  })();
+
+  // the button: a single note under the [ + ], as far below it as the [ + ] is below the intro.
+  // grey while the music is off, light green while it plays; under the mouse it garbles open
+  // into words (from the middle out) and closes back into the note when the mouse leaves
+  const MUS_NOTE = '\u266B', MUS_WORDS = ['play music', 'pause music'];
+  const mus = { on: false, r: 0, cx: 0, e: null, vis: false, hover: false, p: 0, flick: 0, waves: [] };
+  function composeMusic(centerCol) {
+    mus.r = navR + (navR - tag.r - (tag.split ? 1 : 0));
+    mus.cx = centerCol * cw;                                 // exactly under the + of the [ + ]
+    mus.e = { hit: Infinity, settle: 0, gone: Infinity };
+    mus.vis = false; mus.p = 0;
+  }
+  const musMidY = () => (mus.r + 0.5) * chh;
+  const musVisible = now => state !== 'rain' && !leaving && now >= navReadyAt;
+  const musHalf = () => Math.max(navCw() * 1.6, (MUS_WORDS[1].length / 2 + 1) * navCw() * mus.p);
+  function musZone(x, y, now) {
+    if (!mus.vis || !musVisible(now)) return false;
+    return Math.abs(y - musMidY()) < chh * 1.1 && Math.abs(x - mus.cx) < musHalf();
+  }
+  function toggleMusic(now) {
+    mus.on = !mus.on;
+    if (mus.on) Music.start(); else Music.stop();
+    mus.e.settle = now + 0.12 + rnd() * 0.12;      // the note garbles, then comes back in its new colour
+    mus.flick = now + 0.25;                        // the words re-garble into their new meaning
+    mus.waves.push({ t0: now, on: mus.on, seed: (rnd() * 1e6) | 0 });
+    if (mus.waves.length > 3) mus.waves.shift();
+  }
+  function stepMusic(dt, now) {
+    const want = musVisible(now), e = mus.e;
+    if (want && !mus.vis) { mus.vis = true; e.hit = now + rnd() * 0.15; e.settle = e.hit + 0.25 + rnd() * 0.2; e.gone = Infinity; }
+    else if (!want && mus.vis) {
+      mus.vis = false;
+      if (now >= e.hit) e.settle = e.gone = now + 0.08 + rnd() * 0.2; else e.hit = Infinity;
+    }
+    mus.hover = !!(pointerKind !== 'touch' && pointer && musZone(pointer.x, pointer.y, now));
+    mus.p = clamp(mus.p + (mus.hover && mus.vis ? dt / 0.32 : -dt / 0.26), 0, 1);
+    mus.waves = mus.waves.filter(w => now - w.t0 < WAVE_LIFE);
+  }
+  // the rain stays out from behind the note (or the words)
+  function maskMusic(now) {
+    const e = mus.e;
+    if (!e || now < e.hit || now >= e.gone) return;
+    const hw = Math.max(navCw() * 0.9, (MUS_WORDS[1].length / 2 + 0.5) * navCw() * mus.p);
+    markRect(mus.cx - hw, musMidY() - chh * 1.1, mus.cx + hw, musMidY() + chh * 1.1);
+  }
+
+  // pressed, it sends out a burst of garble sideways: a fast front that slows as it spreads,
+  // bands of brighter and dimmer marks rolling through it, the rows above and below trailing
+  // a little behind, and the rain it passes left faintly glowing
+  const WAVE_LIFE = 1.5, WAVE_REACH = 38;
+  function drawWaves(now) {
+    if (!mus.waves.length) return;
+    ctx.font = `${fs}px ${MONO}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const c0 = Math.round((mus.cx - cw / 2) / cw), tick = Math.floor(now * 20);
+    for (const w of mus.waves) {
+      const a = now - w.t0, fade = Math.pow(1 - a / WAVE_LIFE, 0.8);
+      const front = 2 + WAVE_REACH * (1 - Math.exp(-a * 2.6));
+      const tone = w.on ? T_GREEN : 1;
+      for (const side of [-1, 1]) {
+        for (let d = 2; d <= front; d++) {
+          const behind = front - d;
+          const reach = Math.pow(1 - d / (WAVE_REACH + 4), 0.5);
+          const bands = 0.72 + 0.28 * Math.cos(behind * 1.3 - a * 12);
+          const base = Math.exp(-behind / 8) * bands * fade * reach;
+          // the middle row carries the wave; the rows beside it trail it, and the outer rows throw sparks
+          for (const dr of [0, -1, 1, -2, 2]) {
+            const ad = Math.abs(dr);
+            let k = base;
+            if (ad === 1) { if (behind < 1) continue; k *= 0.55 * Math.exp(-(behind - 1) / 5); }
+            if (ad === 2) { if (behind < 1.5 || behind > 5 || hash01(w.seed + d * 31 + dr * 7 + tick) < 0.6) continue; k *= 0.35; }
+            const c = c0 + side * d, r = mus.r + dr;
+            if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+            const i = r * cols + c;
+            k *= 0.6 + 0.4 * hash01(i * 977 + tick + w.seed);   // a glitchy flicker
+            if (k < 0.05) continue;
+            if (mask[i] === maskStamp) continue;             // never over the intro, the nav or the trees
+            resid[i] = Math.max(resid[i], k * 0.3);           // the rain it passes keeps a faint glow
+            const x = c * cw, y = r * chh;
+            ctx.fillStyle = BGC;
+            ctx.fillRect(x, y, cw, chh);
+            const lead = behind < 1 && !ad;                   // the front edge burns white
+            ctx.fillStyle = col(lead ? 1 : tone, lead ? Math.min(1, 0.5 + k) : Math.min(1, 0.12 + 0.88 * k));
+            ctx.fillText(garbChar(w.seed + i * 3, now + d * 0.013), x, y + oy0);
+          }
+        }
+      }
+    }
+  }
+
+  function drawMusic(now) {
+    const e = mus.e;
+    if (!e) return;
+    drawWaves(now);
+    if (now < e.hit || now >= e.gone) return;
+    const F = fs * NAV_SCALE, y = musMidY(), tone = mus.on ? T_GREEN : 1;
+    ctx.font = `${F}px ${MONO}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const word = MUS_WORDS[mus.on ? 1 : 0], n = word.length, mid = (n - 1) / 2;
+    const p = ease(mus.p);
+    if (p < 0.2) {                                 // the note, while the words are closed
+      ctx.fillStyle = col(tone, mus.on ? 0.72 : 0.48);
+      const g = now < e.settle || p > 0.04 ? garbChar(9001, now) : MUS_NOTE;
+      // centre the glyph's ink, not its box (the note comes from a fallback font with uneven sides)
+      const m = ctx.measureText(g), inkMid = ((m.actualBoundingBoxRight || 0) - (m.actualBoundingBoxLeft || 0)) / 2;
+      ctx.fillText(g, mus.cx - inkMid, y);
+    }
+    if (p > 0.04) {                                // the words open from the middle out
+      for (let j = 0; j < n; j++) {
+        const edge = mid ? Math.abs(j - mid) / mid : 0;
+        const show = p - edge * 0.55;              // when this letter's turn comes
+        if (show <= 0) continue;
+        const x = mus.cx + (j - mid) * navCw();
+        const garb = show < 0.4 || now < mus.flick || now < e.settle;
+        if (!garb && word[j] === ' ') continue;
+        ctx.fillStyle = col(tone, garb ? 0.55 : mus.on ? 0.85 : 0.75);
+        ctx.fillText(garb ? garbChar(9200 + j * 13, now) : word[j], x, y);
+      }
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `${fs}px ${MONO}`;
+  }
+
+  // ══════════════════════════════════════════════════════════════════
+  //  Koi, swimming under the rain. Each one is painted into a fine grid of
+  //  its own, one character per cell: the body in round marks shaded from the
+  //  back to the flanks, the fins in thin strokes that follow their rays.
+  // ══════════════════════════════════════════════════════════════════
+  const KOI_ON = true;                             // the koi: true shows them, false hides them
+  const KOI_A = 0.62;                              // a little see-through: they are under the water
+  const KOI_TYPES = [
+    { base: [238, 234, 226], spot: [222, 70, 46], spots: 0.5 },   // white with red patches
+    { base: [244, 186, 62], spot: [255, 224, 128], spots: 0.25 }, // gold, with paler patches
+    { base: [196, 202, 210], spot: [236, 240, 246], spots: 0.3 }, // silver
+  ];
+  const SPINE_N = 24;
+  const KOI_GAP = 30;                              // seconds between one koi arriving and the next
+  const koi = [];
+  let koiShy = null;
+  let koiAt = Infinity, kfs = 8, kcw = 5, kch = 8, kL = 160;
+
+  function layoutKoi() {
+    kfs = Math.max(6, fs * 0.72);
+    ctx.font = `${kfs}px ${MONO}`;
+    kcw = ctx.measureText('0').width || kfs * 0.6;
+    kch = kcw * 1.45;                               // close to square, so the fish keep their shape
+    ctx.font = `${fs}px ${MONO}`;
+    kL = clamp(Math.min(W, H) * 0.26, 90, 220);
+    const want = W < 760 ? 2 : 3;
+    while (koi.length < want) {
+      const k = koi.length;
+      koi.push({ type: KOI_TYPES[k], seed: 1 + k * 7.31, size: 1 - k * 0.12,
+                 x: W * (0.25 + 0.5 * rnd()), y: H * (0.3 + 0.5 * rnd()), a: rnd() * TAU,
+                 v: L0(k) * 0.3, w: 0, phase: rnd() * TAU, shown: false, target: null, targetT: 0, idle: 0, flee: 0, trail: [] });
+    }
+    koi.length = want;
+    for (const f of koi) { f.x = clamp(f.x, 0, W); f.y = clamp(f.y, 0, H); f.trail = []; }
+  }
+
+  const L0 = k => kL * (1 - k * 0.12);
+  const koiArrive = k => koiAt + k * KOI_GAP;      // red-and-white first, then gold, then silver
+  // when its turn comes, a koi swims in from just beyond one edge of the screen
+  function koiShow(f) {
+    f.shown = true;
+    const L = kL * f.size, side = Math.floor(rnd() * 4);
+    const u = 0.15 + rnd() * 0.7;                  // where along that edge
+    const out = L * 0.15;                          // the snout starts just out of sight
+    if (side === 0) { f.x = -out; f.y = H * u; f.a = 0; }
+    else if (side === 1) { f.x = W + out; f.y = H * u; f.a = Math.PI; }
+    else if (side === 2) { f.x = W * u; f.y = -out; f.a = Math.PI / 2; }
+    else { f.x = W * u; f.y = H + out; f.a = -Math.PI / 2; }
+    f.a += (rnd() - 0.5) * 0.7;                    // not quite square to the edge
+    // the body trails straight back behind it, off screen
+    f.trail = [];
+    for (let d = 0; d <= L * 1.3; d += 2) f.trail.push([f.x - Math.cos(f.a) * d, f.y - Math.sin(f.a) * d]);
+    f.w = 0; f.v = L * 0.42; f.idle = 0; f.flee = 0;
+    // swim well into the pond before choosing where to wander
+    f.target = { x: clamp(f.x + Math.cos(f.a) * Math.min(W, H) * 0.45, L * 0.6, W - L * 0.6),
+                 y: clamp(f.y + Math.sin(f.a) * Math.min(W, H) * 0.45, L * 0.6, H - L * 0.6) };
+    f.targetT = 14;
+  }
+
+  function koiTarget(f) {
+    const m = kL * 0.5;
+    let tx = f.x, ty = f.y;
+    for (let i = 0; i < 8 && Math.hypot(tx - f.x, ty - f.y) < Math.min(W, H) * 0.35; i++) {
+      tx = m + rnd() * (W - 2 * m); ty = m + rnd() * (H - 2 * m);
+    }
+    f.target = { x: tx, y: ty };
+    f.targetT = 8 + rnd() * 8;
+  }
+
+  // a click near a koi startles it: it darts away from the ripple
+  function koiStartle(x, y, now) {
+    if (now < koiAt) return;
+    for (const f of koi) {
+      if (!f.shown || Math.hypot(f.x - x, f.y - y) > kL * 1.3) continue;
+      const a = Math.atan2(f.y - y, f.x - x);
+      f.target = { x: clamp(f.x + Math.cos(a) * kL * 2.5, kL * 0.4, W - kL * 0.4),
+                   y: clamp(f.y + Math.sin(a) * kL * 2.5, kL * 0.4, H - kL * 0.4) };
+      f.targetT = 5; f.flee = 1.4; f.idle = 0;
+    }
+  }
+
+  function updateKoi(dt, now) {
+    if (now < koiAt) return;
+    koi.forEach((f, k) => { if (!f.shown && now >= koiArrive(k)) koiShow(f); });
+    for (const f of koi) {
+      if (!f.shown) continue;
+      const L = kL * f.size;
+      if (!f.target || f.targetT <= 0) koiTarget(f);
+      f.targetT -= dt; f.flee = Math.max(0, f.flee - dt);
+      if (f.idle > 0) f.idle -= dt;
+      const dx = f.target.x - f.x, dy = f.target.y - f.y, d = Math.hypot(dx, dy);
+      if (d < L * 0.4) { f.target = null; if (rnd() < 0.35) f.idle = 1 + rnd() * 2.5; continue; }
+      // turn gently toward where it is going, and slow down in a tight turn
+      const diff = ((Math.atan2(dy, dx) - f.a) % TAU + TAU * 1.5) % TAU - Math.PI;
+      // the turn rate is capped by speed, so it sweeps round in a wide arc instead of folding in half
+      const turn = Math.min(f.flee > 0 ? 3.2 : 1.1, f.v / (L * (f.flee > 0 ? 0.8 : 1.3)));
+      f.w += (clamp(diff * 1.8, -turn, turn) - f.w) * Math.min(1, dt * 3);
+      f.w = clamp(f.w, -turn, turn);
+      f.a += f.w * dt;
+      let vT = f.idle > 0 ? L * 0.05 : L * (f.flee > 0 ? 1.6 : 0.42) * Math.min(1, d / L + 0.3);
+      if (f.idle <= 0) vT = Math.max(vT, L * 0.2);   // never so slow that it pivots on the spot
+      f.v += (vT - f.v) * Math.min(1, dt * (f.flee > 0 ? 4 : 1));
+      f.x += Math.cos(f.a) * f.v * dt;
+      f.y += Math.sin(f.a) * f.v * dt;
+      f.phase += dt * (2.4 + f.v / L * 7);         // the tail beats faster when it hurries
+      // the body follows the path the head took
+      const last = f.trail[0];
+      if (!last || Math.hypot(f.x - last[0], f.y - last[1]) > 1.5) {
+        f.trail.unshift([f.x, f.y]);
+        let len = 0;
+        for (let i = 1; i < f.trail.length; i++) {
+          len += Math.hypot(f.trail[i][0] - f.trail[i - 1][0], f.trail[i][1] - f.trail[i - 1][1]);
+          if (len > L * 1.3) { f.trail.length = i + 1; break; }
+        }
+      }
+    }
+  }
+
+  // points along the spine, head (s = 0) to tail tip (s = 1), with the tail swinging side to side
+  function koiCurve(f) {
+    const L = kL * f.size, pts = [];
+    const tr = f.trail.length ? f.trail : [[f.x, f.y]];
+    let i = 0, acc = 0;
+    for (let j = 0; j < SPINE_N; j++) {
+      const s = j / (SPINE_N - 1), want = s * L;
+      while (i < tr.length - 1) {
+        const seg = Math.hypot(tr[i + 1][0] - tr[i][0], tr[i + 1][1] - tr[i][1]);
+        if (acc + seg >= want) break;
+        acc += seg; i++;
+      }
+      let px, py;
+      if (i < tr.length - 1) {
+        const seg = Math.hypot(tr[i + 1][0] - tr[i][0], tr[i + 1][1] - tr[i][1]) || 1, u = (want - acc) / seg;
+        px = tr[i][0] + (tr[i + 1][0] - tr[i][0]) * u; py = tr[i][1] + (tr[i + 1][1] - tr[i][1]) * u;
+      } else {                                     // trail too short yet: carry on straight behind
+        const e = tr[tr.length - 1], back = want - acc;
+        px = e[0] - Math.cos(f.a) * back; py = e[1] - Math.sin(f.a) * back;
+      }
+      pts.push([px, py]);
+    }
+    // the swing: grows toward the tail
+    const out = [];
+    for (let j = 0; j < SPINE_N; j++) {
+      const s = j / (SPINE_N - 1);
+      const p0 = pts[Math.max(0, j - 1)], p1 = pts[Math.min(SPINE_N - 1, j + 1)];
+      let tx = p1[0] - p0[0], ty = p1[1] - p0[1];
+      const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      const sw = L * 0.07 * (0.15 + s * s) * Math.sin(f.phase - s * 4.2);
+      out.push([pts[j][0] - ty * sw, pts[j][1] + tx * sw]);
+    }
+    return out;
+  }
+
+  // half-width of the body at s: a rounded head, widest at the shoulders, a slim tail stem
+  const TAIL_S = 0.8;                              // where the body ends and the tail fin begins
+  // a blunt, rounded head (points ahead of the snout round off on their own), a full oval body,
+  // a short tail stem, then the tail fin fanning out
+  function koiWidth(s) {
+    if (s < 0.14) { const u = 1 - s / 0.14; return 0.72 + 0.28 * Math.sqrt(1 - u * u); }
+    if (s < 0.3) return 1;
+    if (s < TAIL_S) return 1 - 0.66 * Math.pow((s - 0.3) / (TAIL_S - 0.3), 1.25);
+    return 0.34 + 0.86 * Math.pow((s - TAIL_S) / (1 - TAIL_S), 0.9);
+  }
+  const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  // the patches: soft blobs fixed to the fish's own body, so they travel with it
+  function koiSpot(f, s, v) {
+    if (!f.blobs) {                                // a few round patches, the same every time for this fish
+      let k = Math.round(f.seed * 1000);
+      const R = () => hash01(k++ * 7919);
+      f.blobs = [];
+      const n = Math.round(2 + f.type.spots * 6);
+      for (let i = 0; i < n; i++) f.blobs.push([0.04 + R() * 0.68, (R() * 2 - 1) * 0.8, 0.05 + R() * 0.08 * (0.6 + f.type.spots)]);
+    }
+    const wob = 0.025 * Math.sin(s * 40 + v * 7 + f.seed) ;   // ragged edges
+    for (const [bs, bv, br] of f.blobs) {
+      const ds = s - bs, dv = (v - bv) * 0.14;     // across the body counts in body lengths too
+      if (ds * ds + dv * dv < (br + wob) * (br + wob)) return 1;
+    }
+    return 0;
+  }
+  const BODY_CH = '.oO0@', FIN_CH = ['-', '\\', '|', '/'];
+  const rayCh = (dx, dy) => FIN_CH[Math.round(((Math.atan2(dy, dx) % Math.PI) + Math.PI) % Math.PI / (Math.PI / 4)) % 4];
+
+  function drawKoi(now) {
+    if (now < koiAt) return;
+    ctx.font = `${kfs}px ${MONO}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    koi.forEach((f, k) => {
+      if (!f.shown) return;
+      const L = kL * f.size, Wb = L * 0.14, sp = koiCurve(f);
+      // tangents and normals along the spine
+      const tan = sp.map((p, j) => {
+        const a = sp[Math.max(0, j - 1)], b = sp[Math.min(SPINE_N - 1, j + 1)];
+        const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+        return [dx / l, dy / l];
+      });
+      // pectoral fins: just behind the head, sweeping back and paddling
+      const j0 = Math.round(0.24 * (SPINE_N - 1)), B = sp[j0], T0 = tan[j0];
+      const flap = 0.35 + 0.25 * Math.sin(now * 3.1 + f.seed);
+      const fins = [-1, 1].map(side => {
+        const nx = -T0[1] * side, ny = T0[0] * side;               // out to this side
+        const ox = B[0] + nx * Wb * 0.85, oy = B[1] + ny * Wb * 0.85;
+        const out = 0.6 + flap * 0.5, len = Wb * 0.95;               // swept back toward the tail, paddling
+        return { ox, oy, ex: ox + (nx * out + T0[0] * 0.8) * len, ey: oy + (ny * out + T0[1] * 0.8) * len, w: Wb * 0.32 };
+      });
+      // the eyes: at the edge of the head, as seen from above; a single cell each
+      const je = Math.round(0.07 * (SPINE_N - 1)), E = sp[je], TE = tan[je], eo = koiWidth(0.07) * Wb * 0.72;
+      const eyes = [[E[0] - TE[1] * eo, E[1] + TE[0] * eo], [E[0] + TE[1] * eo, E[1] - TE[0] * eo]];
+      // the area to paint, on the koi's own fixed grid
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of sp) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+      const pad = Wb * 3;
+      const c0 = Math.floor((x0 - pad) / kcw), c1 = Math.ceil((x1 + pad) / kcw);
+      const r0 = Math.floor((y0 - pad) / kch), r1 = Math.ceil((y1 + pad) / kch);
+      for (let r = r0; r <= r1; r++) {
+        const py = (r + 0.5) * kch;
+        if (py < -kch || py > H + kch) continue;
+        for (let c = c0; c <= c1; c++) {
+          const px = (c + 0.5) * kcw;
+          if (px < -kcw || px > W + kcw) continue;
+          // nearest point on the spine: s along it, v across it (signed)
+          let best = Infinity, bs = 0, bv = 0;
+          for (let j = 0; j < SPINE_N - 1; j++) {
+            const a = sp[j], b = sp[j + 1], ex = b[0] - a[0], ey = b[1] - a[1];
+            const ll = ex * ex + ey * ey || 1;
+            const u = clamp(((px - a[0]) * ex + (py - a[1]) * ey) / ll, 0, 1);
+            const qx = a[0] + ex * u - px, qy = a[1] + ey * u - py, dd = qx * qx + qy * qy;
+            if (dd < best) { best = dd; bs = (j + u) / (SPINE_N - 1); bv = (ex * (py - a[1]) - ey * (px - a[0])) / Math.sqrt(ll); }
+          }
+          const dist = Math.sqrt(best);
+          const hw = Math.max(koiWidth(bs) * Wb, kch * 0.55);
+          let chr = '', rgb = null, alpha = KOI_A;
+          if (dist <= hw && bs < TAIL_S) {
+            // body: brightest along the back, darker toward the flanks; small marks at the edge
+            const v = bv / hw, shade = 1 - 0.45 * v * v;
+            const spot = koiSpot(f, bs, v);
+            const base = spot ? f.type.spot : f.type.base;
+            rgb = base.map(x => Math.round(25 + (x - 25) * shade));
+            const edge = (hw - dist) / kch;              // how far inside the outline, in cells
+            chr = edge < 0.4 ? '.' : edge < 0.85 ? 'o' : shade > 0.88 ? '0' : shade > 0.7 ? 'O' : 'o';
+            for (const e of eyes) if (Math.abs(px - e[0]) < kcw * 0.5 && Math.abs(py - e[1]) < kch * 0.5) { chr = '.'; rgb = [45, 45, 45]; }
+          } else if (dist <= hw && bs >= TAIL_S) {
+            // tail fin: thin strokes along its rays, with a notch cut into the end
+            const u = (bs - TAIL_S) / (1 - TAIL_S), v = Math.abs(bv) / hw;
+            const end = sp[SPINE_N - 1], tl = tan[SPINE_N - 1];
+            const past = (px - end[0]) * tl[0] + (py - end[1]) * tl[1];     // beyond the last spine point
+            if (past < kch * 0.4 && !(u > 0.72 && v < (u - 0.72) / 0.28 * 0.45)) {
+              const st = sp[Math.round(TAIL_S * (SPINE_N - 1))];
+              chr = rayCh(px - st[0], py - st[1]);
+              rgb = f.type.base.map(x => Math.round(25 + (x - 25) * (0.85 - 0.25 * u)));
+              alpha = KOI_A * (0.85 - 0.3 * u);
+            }
+          }
+          if (!chr) {
+            for (const fn of fins) {                 // the side fins
+              const ex = fn.ex - fn.ox, ey = fn.ey - fn.oy, ll = ex * ex + ey * ey || 1;
+              const u = ((px - fn.ox) * ex + (py - fn.oy) * ey) / ll;
+              if (u < 0 || u > 1) continue;
+              const qx = fn.ox + ex * u - px, qy = fn.oy + ey * u - py;
+              if (Math.hypot(qx, qy) < fn.w * (0.4 + 0.8 * Math.sin(u * Math.PI))) {
+                chr = rayCh(ex, ey);
+                rgb = f.type.base.map(x => Math.round(25 + (x - 25) * 0.7));
+                alpha = KOI_A * 0.55;
+                break;
+              }
+            }
+          }
+          if (!chr) continue;
+          // never over a letter, the intro, the nav or the trees; faint under the text block
+          const gr = Math.floor(py / chh), gc = Math.floor(px / cw);
+          if (gr >= 0 && gr < rows && gc >= 0 && gc < cols) {
+            const gi = gr * cols + gc;
+            if (mask[gi] === maskStamp || (kind[gi] && now >= hit[gi] && now < gone[gi])) continue;
+          }
+          if (koiShy) {
+            const ex = Math.max(koiShy[0] - px, 0, px - koiShy[2]), ey = Math.max(koiShy[1] - py, 0, py - koiShy[3]);
+            alpha *= 0.2 + 0.8 * smooth01(Math.hypot(ex, ey) / (kch * 4));
+          }
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+          ctx.fillText(chr, px, py);
+        }
+      }
+    });
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `${fs}px ${MONO}`;
+  }
+
+  // ══════════════════════════════════════════════════════════════════
   //  The fish (what used to be ibcyc.com/fish), swimming behind it all
   // ══════════════════════════════════════════════════════════════════
   const FISH_ON = false;                           // the fish: switched off for now (true brings it back)
@@ -1131,6 +1648,7 @@
     navReadyAt = now + 1.9;
     for (const e of sap.cells) { e.hit = now + 1.5 + rnd() * 0.3; e.settle = e.hit + 0.2 + rnd() * 0.35; }
     sap.readyAt = now + 2.2;
+    if (KOI_ON) koiAt = now + 3.5;                     // the koi form a little after the name
     if (FISH_ON) fishAt = now + 4;                    // about three seconds after the name is up
   }
 
@@ -1146,6 +1664,7 @@
     const [x, y] = local(e);
     if (e.pointerType !== 'touch') pointer = { x, y };
     if (state === 'rain') { reveal(now); return; }
+    if (musZone(x, y, now)) { toggleMusic(now); return; }  // no ripple: it sends out its own little wave
     const z = navZone(x, y, now);
     if (z) {
       if (z.zone === 'plus') openNav(now);                  // a tap (or click) on the [ + ] opens it too
@@ -1159,6 +1678,7 @@
     }
     if (sapReady(now) && inBox(sapBox(), x, y)) { growTree(now); return; }
     ripples.push({ x, y, t0: now, id: ++rippleId });
+    koiStartle(x, y, now);
     if (ripples.length > 4) ripples.shift();
   });
   cv.addEventListener('pointermove', e => {
@@ -1264,6 +1784,7 @@
     navHover = nh;
     for (let k = 0; k < navK.length; k++) navK[k] += ((navHover === k ? 1 : 0) - navK[k]) * Math.min(1, dt * 10);
     stepNav(dt, now);
+    stepMusic(dt, now);
 
     // sapling: grows a little under the mouse, through garble
     const sh = !!(pointerKind !== 'touch' && sapReady(now) && pointer && inBox(sapBox(), pointer.x, pointer.y));
@@ -1271,9 +1792,10 @@
 
     updateTree(dt, now);
     updateFish(dt, now);
+    updateKoi(dt, now);
 
     const overTree = pointer && treeGrown(now) && inBox(tree.box, pointer.x, pointer.y);
-    cv.style.cursor = drag ? 'grabbing' : state === 'rain' || sap.hover || (z && z.zone !== 'bar') ? 'pointer' : overTree ? 'grab' : 'default';
+    cv.style.cursor = drag ? 'grabbing' : state === 'rain' || sap.hover || mus.hover || (z && z.zone !== 'bar') ? 'pointer' : overTree ? 'grab' : 'default';
 
     // ripples: as the ring passes a cell, nudge it outward; a spring pulls it home
     ripples = ripples.filter(R => now - R.t0 < RIPPLE_LIFE);
@@ -1380,8 +1902,10 @@
       nLo = Math.min(nLo, u); nHi = Math.max(nHi, u);
     }
     if (nLo <= nHi) markRect(navX(nLo), navMidY() - chh * 1.3, navX(nHi) + navCw(), navMidY() + chh * 1.3);
+    maskMusic(now);
 
-    // the fish swims behind the rain
+    // the koi (and the fish) swim behind the rain
+    drawKoi(now);
     drawFish(now, fishGlyphs(now));
 
     // rain
@@ -1482,6 +2006,7 @@
       ctx.fillText(e.ch, px, py);
     }
     ctx.font = `${fs}px ${MONO}`;
+    drawMusic(now);
   }
 
   function drawSapling(now) {
