@@ -18,7 +18,6 @@
     --bg: #191919;
     --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, "Courier New", monospace;
   }
-  @view-transition { navigation: auto; }     /* soft crossfade between ibcyc.com pages */
   html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
   canvas {
     position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; cursor: pointer;
@@ -135,9 +134,15 @@
     return out;
   };
 
-  // ── a small [ + ] under the intro, which opens into a row of links ──
-  const NAV = [{ label: 'About', href: '' }, { label: 'CV', href: '' }, { label: 'Projects', href: '' }];  // pages to come
-  const NAV_GAP = 4, NAV_PAD = 2;
+  // ── the pages: a row of links above the name, always showing. Another page lifts the row to the
+  //    top, where it stays, and clears the rest away; Home plays the very same change backwards ──
+  const PAGES = [{ label: 'Home', id: '' }, { label: 'About', id: 'about' }, { label: 'CV', id: 'cv' }, { label: 'Projects', id: 'projects' }];
+  const PG_GAP = 4;                                // nav units between the links
+  const PAGE_T = 0.8;                              // seconds for the whole change, either way
+  const NAV_PAD = 2;                               // room inside the brackets of the [ + ]
+  const routeNow = () => { const h = location.hash.replace(/^#\/?/, '').toLowerCase(); return PAGES.some(p => p.id === h) ? h : ''; };
+  let route = routeNow();
+  let pageP = route ? 1 : 0;                       // 0: Home, 1: another page; everything that moves follows this
   const NAV_SCALE = 1.4;                       // the [ + ] and its links are drawn this much larger than the grid
 
   // ── the sapling at the bottom (click it and the big tree grows) ──
@@ -178,11 +183,14 @@
 
   // while you are on another tab, this one's title is a little fish
   const TITLE = document.title, TITLE_AWAY = '><(((\u00B0>';
-  document.addEventListener('visibilitychange', () => { document.title = document.hidden ? TITLE_AWAY : TITLE; });
+  // the tab says which page it is on (and turns into a fish while you are elsewhere)
+  const pageTitle = () => { const p = PAGES.find(p => p.id === route); return route ? `${p.label} \u00B7 ${TITLE}` : TITLE; };
+  document.addEventListener('visibilitychange', () => { document.title = document.hidden ? TITLE_AWAY : pageTitle(); });
+  document.title = pageTitle();
 
   // tones: gray, light, white, green, brown, blue
-  const T_GREEN = 3, T_BROWN = 4, T_BLUE = 5, T_YELLOW = 6;
-  const TONES = [[150, 150, 150], [200, 200, 200], [236, 236, 236], [111, 191, 94], [154, 122, 90], [92, 184, 255], [214, 205, 96]];
+  const T_GREEN = 3, T_BROWN = 4, T_BLUE = 5, T_YELLOW = 6, T_GOLD = 7;
+  const TONES = [[150, 150, 150], [200, 200, 200], [236, 236, 236], [111, 191, 94], [154, 122, 90], [92, 184, 255], [214, 205, 96], [240, 190, 84]];
   const LV = 40;
   const PAL = TONES.map(t => Array.from({ length: LV + 1 }, (_, i) => {
     const k = i / LV;
@@ -204,11 +212,12 @@
 
   // intro line: per column, what it showed, what it will show, and when it scrambles across
   const tag = { r: 0, right: true, edge: 0, split: false, map: new Map(), cells: new Map(), idx: 0, nextAt: Infinity };
-  // nav
-  let navEls = [], navItems = [], navBox = null, navR = 0, navPivot = 0, navPivotX = 0;
-  let navOpen = false, navOpenedAt = 0, navCloseAt = Infinity, navReadyAt = Infinity;
-  let cmReadyAt = Infinity;                       // the envelope: up after the reveal, and it stays while the tree grows
-  let navHover = -1, navK = NAV.map(() => 0), navT = 0;
+  // the row under the intro where the [ + ] sits; the note is under that
+  let navR = 0;
+  let musReadyAt = Infinity;                      // the note: up after the reveal, hidden while the tree is grown
+  let cmReadyAt = Infinity;                       // the [ + ]: up after the reveal, and it stays while the tree grows
+  // the page links: each letter its own cell (garbles, gets knocked by ripples)
+  const pg = { homeR: 0, cells: [], items: [], hover: -1, hoverAt: 0, hoverU: 0, bk: [], readyAt: Infinity, nameTh: null };
   // sapling
   const sap = { cx: 0, by: 0, hover: false, cells: [], readyAt: Infinity, gone: Infinity };
 
@@ -248,14 +257,11 @@
       // resized after the reveal: show everything straight away
       hit.fill(0); settle.fill(0); scrambleFrom.fill(0);
       setTag(tag.idx, 0, 'instant');
-      navReadyAt = 0; cmReadyAt = 0;
-      for (const e of navEls) if (e.role === 'plus' || e.role === 'bracket') { e.hit = 0; e.settle = 0; }
+      musReadyAt = 0; cmReadyAt = 0; pg.readyAt = 0;
+      for (const e of pg.cells) { e.hit = 0; e.settle = 0; }
       sap.readyAt = 0;
       for (const e of sap.cells) { e.hit = 0; e.settle = 0; }
-      if (tree.growAt !== Infinity) {                 // the tree is up: the [ + ] stays hidden
-        navReadyAt = Infinity;
-        for (const e of navEls) e.gone = 0;
-      }
+      if (tree.growAt !== Infinity) musReadyAt = Infinity;   // the tree is up: the note stays hidden
     }
   }
 
@@ -311,8 +317,8 @@
     const lines = ONE_LINE[0].width <= cols * 0.92 ? ONE_LINE : TWO_LINES;
     const nameW = Math.max(...lines.map(l => l.width));
     const nameH = LINE_PITCH * (lines.length - 1) + GLYPH_ROWS;
-    const ENV_UP = 4;                                // the envelope sits this many rows above the name
-    const blockH = ENV_UP + nameH + 2 + 4 + 4 + 2;  // envelope, name, intro, [ + ], the note
+    const ENV_UP = 4;                                // the page links sit this many rows above the name
+    const blockH = ENV_UP + nameH + 2 + 4 + 4 + 2;  // links, name, intro, [ + ], the note
     const left = Math.max(1, Math.round((cols - nameW) / 2));
     // in the middle of the screen
     const top = Math.max(1, Math.round(rows / 2 - blockH / 2)) + ENV_UP;
@@ -335,6 +341,16 @@
     nameRows = [r0, r1];
     nameCells = [];
     for (let i = 0; i < n; i++) if (kind[i]) nameCells.push(i);
+    // when each cell of the name gives way to another page: top-left first, in a slanted band
+    // (with a little scatter), so coming Home it forms again from the bottom-right
+    pg.nameTh = new Float32Array(n);
+    {
+      let c0 = cols, rr0 = rows, dMax = 1;
+      for (const i of nameCells) { c0 = Math.min(c0, i % cols); rr0 = Math.min(rr0, (i / cols) | 0); }
+      const d = i => (i % cols - c0) + (((i / cols) | 0) - rr0) * 2;
+      for (const i of nameCells) dMax = Math.max(dMax, d(i));
+      for (const i of nameCells) pg.nameTh[i] = 0.06 + 0.36 * (0.7 * d(i) / dMax + 0.3 * hash01(i));
+    }
 
     // intro line
     tag.r = top + nameH + 2;
@@ -344,14 +360,14 @@
     // too wide for the screen (narrow phones): each language breaks onto two lines at the '|'
     tag.split = TAGS.some(t => tagCells(t).length > cols - 2);
 
-    // [ + ]: centered under the intro
+    // [ + ]: centered under the intro, the note under that, the page links above the name
     navR = tag.r + (tag.split ? 5 : 4);
-    composeNav((left + nameW / 2) * cw, false);
     composeMusic(left + nameW / 2);
-    composeContact(left + nameW / 2, top);
+    composeContact(left + nameW / 2);
+    composePages(top);
     // the koi swim deeper (fainter) under the text block
     const blockW = Math.max(nameW, ...TAGS.map(t => Math.min(cols, tagCells(t).length)));
-    koiShy = [(cols - blockW) / 2 * cw - cw, (cm.r - 1) * chh, (cols + blockW) / 2 * cw + cw, (mus.r + 2) * chh];
+    koiShy = [(cols - blockW) / 2 * cw - cw, (pg.homeR - 1) * chh, (cols + blockW) / 2 * cw + cw, (mus.r + 2) * chh];
 
     composeSapling();
 
@@ -359,7 +375,6 @@
     const seen = new Set(movable);
     const addMov = i => { if (i >= 0 && i < n && !seen.has(i)) { seen.add(i); movable.push(i); } };
     for (let c = 0; c < cols * 2; c++) addMov(tag.r * cols + c);   // the intro's rows (their width changes)
-    for (const e of navEls) if (e.ch !== ' ') addMov(e.i);
   }
 
   // ── intro line ──
@@ -400,109 +415,254 @@
     tag.cells = st; tag.map = next; tag.idx = idx;
   }
 
-  // ── nav ──
-  // Nav columns are their own (larger) units. Right-anchored, ']' sits at unit 0 and stays put as the
-  // bar opens leftward; centered, the '+' sits at unit 0 and the brackets open evenly.
+  // ── the page links ──
+  // The links, the [ + ] and the note are drawn in larger type; their positions are in those larger units.
   const navCw = () => cw * NAV_SCALE;
-  const navX = u => navPivotX + (u - navPivot) * navCw();
-  const navColAt = x => navPivot + (x - navPivotX) / navCw();
-  const navMidY = () => (navR + 0.5) * chh;
-
-  function composeNav(pivotX, right) {
-    navEls = []; navItems = [];
-    navOpen = false; navHover = -1; navCloseAt = Infinity; navT = 0;
-    const textW = NAV.reduce((s, it) => s + it.label.length, 0) + NAV_GAP * (NAV.length - 1);
-    let bw = textW + NAV_PAD * 2 + 2;
-    if (bw % 2 === 0) bw++;                        // odd, so a centered bar opens evenly
-    let s0, bc;
-    if (right) { s0 = -4; bc = -(bw - 1); navPivot = 1; }
-    else { s0 = -2; bc = -(bw - 1) / 2; navPivot = 0.5; }
-    navPivotX = pivotX;
-    const el = (c, chr, role, extra = {}) => {
-      const cc = clamp(Math.floor((navX(c) + navCw() / 2) / cw), 0, cols - 1);
-      return { i: clamp(navR, 0, rows - 1) * cols + cc, c, ch: chr, role, item: -1, hit: Infinity, settle: 0, gone: Infinity, ...extra };
-    };
-    let x = bc + 1 + NAV_PAD;
-    const labelAt = new Map();
-    NAV.forEach((it, k) => {
-      navItems[k] = { c0: x, c1: x + it.label.length - 1 };
-      for (let j = 0; j < it.label.length; j++) labelAt.set(x + j, [it.label[j], k]);
-      x += it.label.length + NAV_GAP;
-    });
-    for (let c = bc + 1; c < bc + bw - 1; c++) {
-      const L = labelAt.get(c);
-      const e = L ? el(c, L[0], 'label') : el(c, ' ', 'blank');
-      if (L) e.item = L[1];
-      navEls.push(e);
-    }
-    navEls.push(el(s0 + 2, '+', 'plus'));
-    navEls.push(el(s0, '[', 'bracket', { from: s0, to: bc }));
-    navEls.push(el(s0 + 4, ']', 'bracket', { from: s0 + 4, to: bc + bw - 1 }));
-    navBox = { s0, bc, bw };
-  }
-
   const ease = t => t * t * (3 - 2 * t);
-  const bracketCol = e => e.from + (e.to - e.from) * ease(navT);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  // one stretch of the page change, eased: everything that moves reads its own part of pageP
+  const sub = (a, b) => ease(clamp((pageP - a) / (b - a), 0, 1));
+  // a cell with its turn at th: 0 still shows, 1 garbles, 2 gone (the rain shows through)
+  const PB = 0.05;
+  const pgState = (th, band = PB) => pageP === 0 || pageP <= th - band ? 0 : pageP < th + band ? 1 : 2;
+  // the journeys: the page links up to the top, the [ + ] and the note down to the foot.
+  // 0 at Home, 1 there; in between they travel as garble (see drawTransit)
+  const navQ = () => clamp((pageP - 0.08) / 0.84, 0, 1);
+  const footQ = () => clamp((pageP - 0.02) / 0.84, 0, 1);
+  const moving = q => q > 0 && q < 1;
+  const pgActive = () => PAGES.findIndex(p => p.id === route);
+  const pgTopY = () => Math.max(chh * NAV_SCALE * 1.7, 24);
+  // above the name at Home; on another page it sits at the top and stays there
+  const pgHomeY = () => (pg.homeR + 0.5) * chh;
+  const pgY = () => navQ() < 0.5 ? pgHomeY() : pgTopY();
+  const pgX = u => W / 2 + u * navCw();
 
-  // where the pointer is on the nav: the [ + ], a link, or the bar's empty part
-  function navZone(x, y, now) {
-    if (!navBox || now < navReadyAt) return null;
-    const { s0, bc, bw } = navBox;
-    const c = navColAt(x);
-    if (Math.abs(y - navMidY()) > chh * NAV_SCALE * 0.95) return null;
-    if (!navOpen) return c >= s0 - 1 && c < s0 + 6 ? { zone: 'plus', item: -1 } : null;
-    if (c < bc - 1 || c >= bc + bw + 1) return null;
-    const item = navItems.findIndex(m => c >= m.c0 - 1.5 && c < m.c1 + 2.5);
-    return item >= 0 ? { zone: 'item', item } : { zone: 'bar', item: -1 };
+  function composePages(nameTop) {
+    pg.homeR = Math.max(0, nameTop - (mus.r - navR));  // as far above the name as the note is below the [ + ]
+    const total = PAGES.reduce((s, p) => s + p.label.length, 0) + PG_GAP * (PAGES.length - 1);
+    const keep = pg.cells;
+    pg.items = []; pg.cells = [];
+    let u = -(total - 1) / 2;
+    PAGES.forEach((p, k) => {
+      pg.items.push({ u0: u, u1: u + p.label.length - 1 });
+      for (let j = 0; j < p.label.length; j++) pg.cells.push({ k, u: u + j, ch: p.label[j], hit: Infinity, from: 0, settle: 0, ...body() });
+      u += p.label.length + PG_GAP;
+    });
+    if (keep.length === pg.cells.length) pg.cells.forEach((e, j) => { e.hit = keep[j].hit; e.settle = keep[j].settle; });
+    pg.bl = body(); pg.br = body();
+    pg.bt = 0; pg.bItem = -1; pg.hover = -1;
   }
 
-  function openNav(now) {
-    if (navOpen) return;
-    navOpen = true; navOpenedAt = now; navCloseAt = Infinity;
-    for (const e of navEls) {
-      if (e.role === 'plus' && now >= e.hit && now < e.gone) e.settle = e.gone = now + 0.04 + rnd() * 0.06;
-      // cells caught mid-close settle again instead of staying scrambled
-      if ((e.role === 'label' || e.role === 'blank') && now >= e.hit) e.settle = now + 0.08 + rnd() * 0.2;
+  // which link is under the pointer, or -1
+  function pgZone(x, y, now) {
+    if (state === 'rain' || now < pg.readyAt || !pg.items.length || moving(navQ())) return -1;
+    if (Math.abs(y - pgY()) > chh * NAV_SCALE * 0.95) return -1;
+    const u = (x - W / 2) / navCw();
+    return pg.items.findIndex(m => u >= m.u0 - 1.5 && u <= m.u1 + 1.5);
+  }
+
+  // a band of garble runs through a link, starting where it was touched
+  function pgWave(k, uFrom, now) {
+    for (const e of pg.cells) {
+      if (e.k !== k || now < e.hit) continue;
+      e.from = now + Math.abs(e.u - uFrom) * 0.05;
+      e.settle = e.from + 0.1 + rnd() * 0.1;
     }
   }
 
-  function closeNav(now) {
-    if (!navOpen) return;
-    navOpen = false; navHover = -1; navCloseAt = Infinity;
-    // everything inside scrambles; the brackets sweep it away as they close
-    for (const e of navEls) if ((e.role === 'label' || e.role === 'blank') && now >= e.hit) e.settle = now + 10;
-  }
-
-  // per frame: move the brackets, and show exactly the cells between them
-  function stepNav(dt, now) {
-    if (!navBox || now < navReadyAt) return;
-    navT = clamp(navT + (navOpen ? dt / 0.32 : -dt / 0.26), 0, 1);
-    let lb = 0, rb = 0;
-    for (const e of navEls) if (e.role === 'bracket') { if (e.ch === '[') lb = bracketCol(e); else rb = bracketCol(e); }
-    for (const e of navEls) {
-      if (e.role === 'plus') {
-        // the + comes back once the brackets have nearly closed
-        if (!navOpen && navT < 0.15 && now >= e.gone) { e.hit = now; e.settle = now + 0.1 + rnd() * 0.12; e.gone = Infinity; }
-        continue;
+  // hover: the band of garble, the word lights up, and a pair of brackets opens out from the
+  // pointer to hold it (the same brackets as the [ + ])
+  function stepPages(dt, now) {
+    const h = pointerKind !== 'touch' && pointer ? pgZone(pointer.x, pointer.y, now) : -1;
+    if (h !== pg.hover) {
+      if (h >= 0) {
+        const m = pg.items[h];
+        pg.hoverU = clamp((pointer.x - W / 2) / navCw(), m.u0, m.u1);
+        pgWave(h, pg.hoverU, now);
+        if (pg.bItem !== h) pg.bt = 0;               // moved straight onto another link: open afresh there
+        pg.bItem = h;
       }
-      if (e.role !== 'label' && e.role !== 'blank') continue;
-      const inside = navT > 0.04 && e.c > lb + 0.5 && e.c < rb - 0.5;
-      if (inside && e.hit === Infinity) {
-        e.hit = now;
-        e.settle = navOpen ? now + (e.role === 'label' ? 0.14 + rnd() * 0.22 : 0.05 + rnd() * 0.14) : now + 10;
-      } else if (!inside && e.hit !== Infinity) e.hit = Infinity;
+      pg.hover = h;
     }
+    pg.bt = clamp(pg.bt + (h >= 0 ? dt / 0.24 : -dt / 0.18), 0, 1);
+    if (pg.bt === 0 && h < 0) pg.bItem = -1;
+    // by the clock, not by frames: a slow frame must not drag the change out
+    const rdt = clamp(now - (pg.lastT || now), 0, 0.25);
+    pg.lastT = now;
+    pageP = clamp(pageP + (route ? rdt : -rdt) / PAGE_T, 0, 1);
   }
+  const pgBrackets = () => {
+    const m = pg.items[pg.bItem], t = ease(pg.bt);
+    return [lerp(pg.hoverU - 0.5, m.u0 - 1.2, t), lerp(pg.hoverU + 0.5, m.u1 + 1.2, t)];
+  };
 
-  // a link in the bar: leaves the page; links without a page yet just flicker
-  function activateNav(k, e, now) {
-    const it = NAV[k];
-    if (it.href) {
-      if (e.ctrlKey || e.metaKey || e.shiftKey) window.open(it.href, '_blank');
-      else leave(it.href);
+  // to another page (or Home): the address changes, and everything follows pageP there
+  function goPage(id, now) {
+    if (id === route) return;
+    history.pushState(null, '', id ? '#' + id : location.pathname + location.search);
+    applyRoute(now);
+  }
+  function applyRoute(now) {
+    const was = route, nu = routeNow();
+    if (nu === was) return;
+    const a0 = pgActive();
+    route = nu;
+    const a1 = pgActive();
+    // the gold passes from one link to the other
+    for (const k of [a0, a1]) { const m = pg.items[k]; if (m) pgWave(k, (m.u0 + m.u1) / 2, now); }
+    document.title = document.hidden ? TITLE_AWAY : pageTitle();
+    closeContact(now);
+    if (!was && nu) koiLeave();                    // off to another page: the koi swim away
+    if (was && !nu) koiReturn(now);                // back Home: they swim back in
+  }
+  // the browser's back and forward buttons
+  addEventListener('popstate', () => applyRoute(performance.now() / 1000));
+  addEventListener('hashchange', () => applyRoute(performance.now() / 1000));
+
+  function maskPages(now) {
+    if (!pg.items.length || now < pg.readyAt - 0.7 || moving(navQ())) return;
+    const y = pgY(), last = pg.items[pg.items.length - 1];
+    markRect(pgX(pg.items[0].u0 - 1.5), y - chh * 1.3, pgX(last.u1 + 1.5), y + chh * 1.3, false);
+    for (const e of pg.cells) if (now >= e.hit) markHole(pgX(e.u - 0.35), y - chh * 0.6, pgX(e.u + 0.35), y + chh * 0.6);
+  }
+  function drawPages(now) {
+    if (!pg.cells.length) return;
+    const act0 = pgActive();
+    if (moving(navQ())) {
+      if (now >= pg.readyAt) drawTransit(pg.cells.map(e => ({ u: e.u, ch: e.ch, t: e.k === act0 ? T_GOLD : 2, a: e.k === act0 ? 0.88 : 0.6 })),
+        { x: W / 2, y: pgHomeY() }, { x: W / 2, y: pgTopY() }, navQ(), 17, now);
       return;
     }
-    for (const el of navEls) if (el.item === k && el.role === 'label') el.settle = now + 0.15 + rnd() * 0.25;
+    ctx.font = `${fs * NAV_SCALE}px ${MONO}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const y = pgY(), act = pgActive();
+    pg.cells.forEach((e, j) => {
+      if (now < e.hit) return;
+      const garb = (now < e.settle && now >= e.from) || isLoose(e);
+      const lit = e.k === pg.hover;
+      ctx.fillStyle = garb ? col(e.k === act ? T_GOLD : (j % 7) ? 1 : 3, 0.8)
+        : e.k === act ? col(T_GOLD, lit ? 1 : 0.88)
+        : col(2, lit ? 1 : 0.6);
+      glyph(garb ? garbChar(9600 + j * 13, now) : e.ch, pgX(e.u) + e.ox, y + e.oy);
+    });
+    if (pg.bt > 0 && pg.bItem >= 0) {
+      const [a, b] = pgBrackets(), g = pg.bt < 0.5;   // they garble while they are on the move
+      ctx.fillStyle = col(1, 0.6 * Math.min(1, pg.bt * 3));
+      glyph(g || isLoose(pg.bl) ? garbChar(9590, now) : '[', pgX(a) + pg.bl.ox, y + pg.bl.oy);
+      glyph(g || isLoose(pg.br) ? garbChar(9591, now) : ']', pgX(b) + pg.br.ox, y + pg.br.oy);
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `${fs}px ${MONO}`;
+  }
+
+  // The journey between two spots. The glyphs draw in toward their middle as garble, fewer and
+  // fewer of them; what is left runs along the rain as a streak with a tail of garble behind it;
+  // at the other end the tail runs in and it opens out again into the glyphs. All of it follows
+  // q (0 to 1), so going back runs it backwards (with the tail still behind, the way it moves).
+  // gl: [{ u (nav units from the middle), ch, t (tone), a (brightness) }]
+  const GATHER = 0.32;
+  const travelDir = () => route ? 1 : -1;          // to another page: forward along the path; Home: back
+  const TAIL_N = 12;
+  const tailLen = () => TAIL_N * chh * 0.8;
+  function pathLen(path) {
+    let L = 0;
+    for (let k = 1; k < path.length; k++) L += Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
+    return L;
+  }
+  // how far along the path the head is at q. Before the run it sits just short of the start, after it
+  // just past the end, so that whichever end it is arriving at, its tail can still run in
+  function headAt(q, L) {
+    if (q < GATHER) return -(GATHER - q) / GATHER * tailLen();
+    if (q > 1 - GATHER) return L + (q - (1 - GATHER)) / GATHER * tailLen();
+    return ease((q - GATHER) / (1 - 2 * GATHER)) * L;
+  }
+  // glyphs spread out as they are (a = 0) or drawn in to their middle (a = 1), thinning out as they go
+  function gatherGlyphs(gl, at, a, seed, now) {
+    const n = navCw();
+    const rank = gl.map((g, j) => hash01(seed * 7 + j * 13));
+    const last = rank.indexOf(Math.max(...rank));            // the one that is left to make the trip
+    gl.forEach((g, j) => {
+      if (j !== last && rank[j] < a * 0.92) return;
+      const x = at.x + g.u * n * (1 - a);
+      const real = a < 0.22 && rank[j] > a * 4.5;             // near either end some still show themselves
+      if (real && g.ch === ' ') return;
+      ctx.fillStyle = real ? col(g.t, g.a) : col(g.t === T_GOLD ? T_GOLD : hash01(seed + j * 5) < 0.2 ? T_GREEN : 1, Math.min(1, g.a + 0.2));
+      glyph(real ? g.ch : garbChar(seed * 31 + j * 7, now), x, at.y);
+    });
+  }
+  // the streak: a bright head and a tail of flickering garble behind it, fading out, like a stream of the rain
+  function streak(path, h, seed, now, headTone) {
+    const L = pathLen(path), dir = travelDir(), sp = chh * 0.8;
+    const at = d => {
+      let k = 0;
+      for (; k < path.length - 2; k++) {
+        const s = Math.hypot(path[k + 1].x - path[k].x, path[k + 1].y - path[k].y);
+        if (d <= s) break;
+        d -= s;
+      }
+      const s = Math.hypot(path[k + 1].x - path[k].x, path[k + 1].y - path[k].y);
+      const t = s ? clamp(d / s, 0, 1) : 0;
+      return { x: lerp(path[k].x, path[k + 1].x, t), y: lerp(path[k].y, path[k + 1].y, t) };
+    };
+    const tick = Math.floor(now * 9);
+    for (let k = TAIL_N; k >= 0; k--) {
+      const d = h - dir * k * sp;
+      if (d < 0 || d > L) continue;
+      const p = at(d), f = 1 - k / (TAIL_N + 1);
+      ctx.fillStyle = k === 0 ? col(headTone, 0.95)
+        : k === 1 ? col(headTone, 0.7)
+        : col(hash01(seed + k * 3 + tick) < 0.25 ? T_GREEN : 1, 0.8 * f * f);
+      glyph(garbChar(seed * 53 + k * 11, now + k * 0.03), p.x, p.y);
+    }
+  }
+  function transitFont() {
+    ctx.font = `${fs * NAV_SCALE}px ${MONO}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+  }
+  function transitDone() {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `${fs}px ${MONO}`;
+  }
+  function drawTransit(gl, from, to, q, seed, now) {
+    if (!moving(q) || !gl.length) return;
+    transitFont();
+    if (q < GATHER) gatherGlyphs(gl, from, ease(q / GATHER), seed, now);
+    else if (q > 1 - GATHER) gatherGlyphs(gl, to, ease((1 - q) / GATHER), seed, now);
+    const path = [from, to];
+    streak(path, headAt(q, pathLen(path)), seed, now, gl.some(g => g.t === T_GOLD) ? T_GOLD : 2);
+    transitDone();
+  }
+  // the [ + ] and the note travel as one: to another page the [ + ] runs down into the note, takes it
+  // along, and at the foot the two open out side by side; coming Home they run up together and the
+  // note is dropped off on the way, where it belongs
+  function drawFootTransit(now) {
+    const q = footQ();
+    if (!moving(q) || !cm.vis) return;
+    const n = navCw();
+    const pc = { x: cm.cx, y: (cm.r + 0.5) * chh }, pm = { x: mus.cx, y: (mus.r + 0.5) * chh };
+    const x0 = footCmX() - 2 * n, x1 = footMusX(), pf = { x: (x0 + x1) / 2, y: footY() };
+    const plus = [-2, 0, 2].map((u, j) => ({ u, ch: '[+]'[j], t: 1, a: 0.6 }));
+    const note = { ch: MUS_NOTE, t: mus.on ? T_GREEN : 1, a: mus.on ? 0.72 : 0.48 };
+    const path = [pc, pm, pf], h = headAt(q, pathLen(path));
+    const d1 = Math.hypot(pm.x - pc.x, pm.y - pc.y);
+    transitFont();
+    // the note waits at Home until the head reaches it (going back, it is left there as the head passes)
+    if (now >= musReadyAt && h < d1 - chh * 0.4) {
+      const g = h > d1 - chh * 2.5;
+      ctx.fillStyle = g ? col(note.t, 0.7) : col(note.t, note.a);
+      glyph(g ? garbChar(9001, now) : MUS_NOTE, pm.x, pm.y);
+    }
+    if (q < GATHER) gatherGlyphs(plus, pc, ease(q / GATHER), 29, now);
+    else if (q > 1 - GATHER) {
+      const both = plus.map(g => ({ ...g, u: (footCmX() + g.u * n - pf.x) / n })).concat([{ ...note, u: (x1 - pf.x) / n }]);
+      gatherGlyphs(both, pf, ease((1 - q) / GATHER), 29, now);
+    }
+    streak(path, h, 29, now, 2);
+    transitDone();
   }
 
   // ── sapling ──
@@ -773,7 +933,7 @@
     const ratio = ctx.measureText('M').width / 100;
     // as big as fits between the [ + ] and the bottom edge it stands on
     // (the picture's top TREE_TOP rows are empty, so they may overlap)
-    const room = H - 2 - (navMidY() + chh * NAV_SCALE * 1.2);
+    const room = H - 2 - ((navR + 0.5) * chh + chh * NAV_SCALE * 1.2);
     tfs = Math.min(fs * 1.15, (W - 16) / T.W / ratio, (H * 0.46) / T.H / 1.15, room / (T.H - TREE_TOP) / 1.15);
     tcw = tfs * ratio; tchh = tfs * 1.15; TRr = tchh / tcw;
     const gl = (W - T.W * tcw) / 2, gt = H - 2 - T.H * tchh;
@@ -793,13 +953,10 @@
     const d = spreadFrom(sapBox());
     for (let i = 0; i < T.NP; i++) growDelay[i] = d[i] * GROW_T + hash01(i) * 0.1;
     sap.gone = now + 0.12;
-    // and the [ + ] (or the open bar) scrambles out of the way
-    closeNav(now);
-    navReadyAt = Infinity;
-    for (const e of navEls) if (now >= e.hit && now < e.gone) e.settle = e.gone = now + 0.05 + rnd() * 0.25;
+    musReadyAt = Infinity;                           // and the note scrambles out of its way
   }
 
-  // a click beside the tree: it scrambles back down into the sapling, and the [ + ] returns
+  // a click beside the tree: it scrambles back down into the sapling, and the note returns
   function closeTree(now) {
     if (!treeGrown(now)) return;
     tree.closeAt = now;
@@ -814,13 +971,7 @@
       e.from = e.until = 0; e.ox = e.oy = e.vx = e.vy = 0;
     }
     sap.readyAt = now + CLOSE_T + 0.2;
-    navT = 0; navOpen = false; navHover = -1; navCloseAt = Infinity;
-    for (const e of navEls) {
-      e.gone = Infinity;
-      if (e.role === 'plus' || e.role === 'bracket') { e.hit = now + 0.7 + rnd() * 0.25; e.settle = e.hit + 0.2 + rnd() * 0.3; }
-      else e.hit = Infinity;
-    }
-    navReadyAt = now + 1.3;
+    musReadyAt = now + 1.3;
   }
   function treeClosed() {
     tree.growAt = tree.closeAt = Infinity;
@@ -910,7 +1061,9 @@
       }
       const style = T.PAL[T.CO[i]][lv];
       if (style !== lastStyle) { ctx.fillStyle = style; lastStyle = style; }
-      const chr = age < growDelay[i] + GROW_GARBLE || now - tree.closeAt > closeDelay(i) - GROW_GARBLE ? garbChar(i + 3, now)
+      const ps = pgState(0.03 + 0.55 * hash01(i * 3 + 11), 0.08);    // its turn to go, on the way to another page
+      if (ps === 2) continue;
+      const chr = ps === 1 || age < growDelay[i] + GROW_GARBLE || now - tree.closeAt > closeDelay(i) - GROW_GARBLE ? garbChar(i + 3, now)
         : T.BR[i] >= 0 && turn > 0.15 ? brCh[T.BR[i]] : T.CH[i];
       glyph(chr, tgx0 + ((idx % TSC) + 0.5) * tcw, tgy0 + ((idx / TSC | 0) + 0.5) * tchh);
     }
@@ -925,7 +1078,7 @@
       }
       const x = tgx0 + (tpt[0] + TC0 + 0.5) * tcw, y = tgy0 + (tpt[1] + TR0 + 0.5) * tchh;
       ctx.save();
-      ctx.globalAlpha = L.op;
+      ctx.globalAlpha = L.op * clamp(1 - pageP * 3, 0, 1);   // falling leaves fade out on the way to another page
       ctx.fillStyle = L.co;
       ctx.translate(x, y);
       ctx.rotate(L.rot);
@@ -1128,12 +1281,23 @@
     mus.e = { hit: Infinity, settle: 0, gone: Infinity };
     mus.vis = false; mus.p = 0;
   }
-  const musMidY = () => (mus.r + 0.5) * chh;
-  const musVisible = now => state !== 'rain' && !leaving && now >= navReadyAt;
+  // on another page the [ + ] and the note sit side by side at the foot of the screen, the note on the
+  // right; it steps aside while the [ + ] is open, and its words open to the right instead of both ways
+  const atFoot = () => footQ() >= 0.5;
+  const footY = () => H - Math.max(chh * NAV_SCALE * 1.4, 20);
+  const footCmX = () => W / 2 - 1.5 * navCw();
+  const footMusX = () => Math.max(W / 2 + 3.5 * navCw(), footCmX() + (cmRight() + 3) * navCw());
+  const musX = () => atFoot() ? footMusX() : mus.cx;
+  const musMidY = () => atFoot() ? footY() : (mus.r + 0.5) * chh;
+  const musWordX = (j, mid) => musX() + (atFoot() ? j : j - mid) * navCw();
+  // hidden while the tree is grown at Home; on another page the tree is gone, so it is back
+  const musVisible = now => state !== 'rain' && !leaving && (now >= musReadyAt || pageP > 0.5);
   const musHalf = () => Math.max(navCw() * 1.6, (MUS_WORDS[1].length / 2 + 1) * navCw() * mus.p);
   function musZone(x, y, now) {
-    if (!mus.vis || !musVisible(now)) return false;
-    return Math.abs(y - musMidY()) < chh * 1.1 && Math.abs(x - mus.cx) < musHalf();
+    if (!mus.vis || !musVisible(now) || moving(footQ())) return false;
+    if (Math.abs(y - musMidY()) >= chh * 1.1) return false;
+    if (!atFoot()) return Math.abs(x - mus.cx) < musHalf();
+    return x > musX() - navCw() * 1.6 && x < musX() + Math.max(navCw() * 1.6, (MUS_WORDS[1].length + 1) * navCw() * mus.p);
   }
   function toggleMusic(now) {
     mus.on = !mus.on;
@@ -1157,15 +1321,13 @@
   // the rain stays out from behind the note (or the words)
   function maskMusic(now) {
     const e = mus.e;
-    if (!e || now < e.hit || now >= e.gone) return;
-    const hw = Math.max(navCw() * 0.9, (MUS_WORDS[1].length / 2 + 0.5) * navCw() * mus.p);
-    markRect(mus.cx - hw, musMidY() - chh * 1.1, mus.cx + hw, musMidY() + chh * 1.1, false);
+    if (!e || now < e.hit || now >= e.gone || moving(footQ())) return;
     const y0 = musMidY() - chh * 0.6, y1 = musMidY() + chh * 0.6;
-    if (ease(mus.p) < 0.2) markHole(mus.cx - navCw() * 0.4, y0, mus.cx + navCw() * 0.4, y1);
+    if (ease(mus.p) < 0.2) markHole(musX() - navCw() * 0.4, y0, musX() + navCw() * 0.4, y1);
     const word = MUS_WORDS[mus.on ? 1 : 0], mid = (word.length - 1) / 2;
     if (ease(mus.p) > 0.04) for (let j = 0; j < word.length; j++) {
       if (word[j] === ' ') continue;
-      const x = mus.cx + (j - mid) * navCw();
+      const x = musWordX(j, mid);
       markHole(x - navCw() * 0.35, y0, x + navCw() * 0.35, y1);
     }
   }
@@ -1179,7 +1341,7 @@
     ctx.font = `${fs}px ${MONO}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    const c0 = Math.round((mus.cx - cw / 2) / cw), tick = Math.floor(now * 20);
+    const c0 = Math.round((musX() - cw / 2) / cw), r0 = Math.floor(musMidY() / chh), tick = Math.floor(now * 20);
     for (const w of mus.waves) {
       const a = now - w.t0, fade = Math.pow(1 - a / WAVE_LIFE, 0.8);
       const front = 2 + WAVE_REACH * (1 - Math.exp(-a * 2.6));
@@ -1196,7 +1358,7 @@
             let k = base;
             if (ad === 1) { if (behind < 1) continue; k *= 0.55 * Math.exp(-(behind - 1) / 5); }
             if (ad === 2) { if (behind < 1.5 || behind > 5 || hash01(w.seed + d * 31 + dr * 7 + tick) < 0.6) continue; k *= 0.35; }
-            const c = c0 + side * d, r = mus.r + dr;
+            const c = c0 + side * d, r = r0 + dr;
             if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
             const i = r * cols + c;
             k *= 0.6 + 0.4 * hash01(i * 977 + tick + w.seed);   // a glitchy flicker
@@ -1219,6 +1381,7 @@
     const e = mus.e;
     if (!e) return;
     drawWaves(now);
+    if (moving(footQ())) return;                   // on its way with the [ + ] (drawFootTransit)
     if (now < e.hit || now >= e.gone) return;
     const F = fs * NAV_SCALE, y = musMidY(), tone = mus.on ? T_GREEN : 1;
     ctx.font = `${F}px ${MONO}`;
@@ -1232,15 +1395,15 @@
       const g = now < e.settle || p > 0.04 || isLoose(nb) ? garbChar(9001, now) : MUS_NOTE;
       // centre the glyph's ink, not its box (the note comes from a fallback font with uneven sides)
       const m = ctx.measureText(g), inkMid = ((m.actualBoundingBoxRight || 0) - (m.actualBoundingBoxLeft || 0)) / 2;
-      glyph(g, mus.cx - inkMid + nb.ox, y + nb.oy);
+      glyph(g, musX() - inkMid + nb.ox, y + nb.oy);
     }
     if (p > 0.04) {                                // the words open from the middle out
       for (let j = 0; j < n; j++) {
-        const edge = mid ? Math.abs(j - mid) / mid : 0;
+        const edge = atFoot() ? j / Math.max(1, n - 1) : mid ? Math.abs(j - mid) / mid : 0;   // from the note outward
         const show = p - edge * 0.55;              // when this letter's turn comes
         if (show <= 0) continue;
         const lb = (mus.lb && mus.lb[j]) || body();
-        const x = mus.cx + (j - mid) * navCw() + lb.ox;
+        const x = musWordX(j, mid) + lb.ox;
         const garb = show < 0.4 || now < mus.flick || now < e.settle || isLoose(lb);
         if (!garb && word[j] === ' ') continue;
         ctx.fillStyle = col(tone, garb ? 0.55 : mus.on ? 0.85 : 0.75);
@@ -1275,21 +1438,25 @@
     const n = navCw();
     if (mus.e) {
       mus.nb = mus.nb || body();
-      knock(mus.nb, mus.cx, musMidY(), now, dt);
+      knock(mus.nb, musX(), musMidY(), now, dt);
       const word = MUS_WORDS[mus.on ? 1 : 0], mid = (word.length - 1) / 2;
       mus.lb = mus.lb || [];
-      for (let j = 0; j < word.length; j++) knock(mus.lb[j] = mus.lb[j] || body(), mus.cx + (j - mid) * n, musMidY(), now, dt);
+      for (let j = 0; j < word.length; j++) knock(mus.lb[j] = mus.lb[j] || body(), musWordX(j, mid), musMidY(), now, dt);
     }
     if (cm.icon) {
-      knock(cm.ib, cm.cx, cmMidY(), now, dt);
-      knock(cm.bl, cm.cx + cmLeft() * n, cmMidY(), now, dt);
-      knock(cm.br, cm.cx + cmRight() * n, cmMidY(), now, dt);
-      for (const g of cm.glyphs) if (g.c) knock(g.c, cm.cx + g.u * n, cmMidY(), now, dt);
+      const x = cmX();
+      knock(cm.ib, x, cmMidY(), now, dt);
+      knock(cm.bl, x + cmLeft() * n, cmMidY(), now, dt);
+      knock(cm.br, x + cmRight() * n, cmMidY(), now, dt);
+      for (const g of cm.glyphs) if (g.c) knock(g.c, x + g.u * n, cmMidY(), now, dt);
     }
+    const y = pgY();
+    for (const e of pg.cells) if (now >= e.hit) knock(e, pgX(e.u), y, now, dt);
+    if (pg.bItem >= 0) { const [a, b] = pgBrackets(); knock(pg.bl, pgX(a), y, now, dt); knock(pg.br, pgX(b), y, now, dt); }
   }
 
   // ══════════════════════════════════════════════════════════════════
-  //  Contact: an envelope above the name that opens like the [ + ]. Each link shows its
+  //  Contact: the [ + ] under the intro opens into the ways to reach me. Each link shows its
   //  name; under the mouse the name garbles into the address itself. Email copies on click.
   // ══════════════════════════════════════════════════════════════════
   const CONTACT = [
@@ -1297,20 +1464,18 @@
     { label: 'GitHub', value: 'https://github.com/ibcyc', href: 'https://github.com/ibcyc' },
   ];
   const CM_GAP = 6;                                // wide enough that the pointer which opened it lands between the links
-  const CM_ICON = '\u2709\uFE0E';                  // ✉, asked for as text rather than an emoji
+  const CM_ICON = '+';
   const cm = { r: 0, cx: 0, vis: false, icon: null, open: false, openedAt: 0, closeAt: Infinity, t: 0,
                hl: 1, hr: 1, hover: -1, hk: 0, copied: -1, copiedAt: -9, glyphs: [], cells: new Map(), ranges: [] };
-  function composeContact(centerCol, nameTop) {
-    cm.r = Math.max(0, nameTop - (mus.r - navR));  // above the name, the same step as the note under the [ + ]
-    cm.cx = centerCol * cw;                        // in line with the + and the note
+  function composeContact(centerCol) {
+    cm.r = navR;
+    cm.cx = centerCol * cw;                        // the note sits right under the +
     cm.icon = { hit: Infinity, settle: 0, gone: Infinity };
     cm.ib = body(); cm.bl = body(); cm.br = body();
     cm.vis = false; cm.open = false; cm.t = 0; cm.hl = cm.hr = 1; cm.hover = -1; cm.glyphs = []; cm.cells = new Map();
   }
-  const cmMidY = () => (cm.r + 0.5) * chh;
-  // on phones the type is small and the ✉ (borrowed from another font) smaller still: draw it bigger there,
-  // with a bigger spot to tap. The links it opens keep their size
-  const cmIconK = () => W < 760 ? 1.9 : 1;
+  const cmX = () => atFoot() ? footCmX() : cm.cx;
+  const cmMidY = () => atFoot() ? footY() : (cm.r + 0.5) * chh;
   // the links between the brackets, in nav units from the middle. Each link keeps its own centre: the one
   // under the mouse grows into its address around that centre and the others step aside, so the
   // pointer stays on the link it is reading
@@ -1336,14 +1501,14 @@
     });
     return { glyphs, ranges, hl: -s[0] + NAV_PAD + 1, hr: ranges[ranges.length - 1][1] + NAV_PAD + 1 };
   }
-  // where the brackets sit, in nav units from the middle (they start around the envelope)
-  const cmLeft = () => -(1 + (cm.hl - 1) * ease(cm.t));
-  const cmRight = () => 1 + (cm.hr - 1) * ease(cm.t);
+  // where the brackets sit, in nav units from the middle (closed, they hold the +)
+  const cmLeft = () => -(2 + (cm.hl - 2) * ease(cm.t));
+  const cmRight = () => 2 + (cm.hr - 2) * ease(cm.t);
   function cmZone(x, y, now) {
-    if (!cm.vis || state === 'rain' || leaving || now < cmReadyAt) return null;
-    const u = (x - cm.cx) / navCw();
+    if (!cm.vis || state === 'rain' || leaving || now < cmReadyAt || moving(footQ())) return null;
+    const u = (x - cmX()) / navCw();
     if (cm.open && Math.abs(y - cmMidY()) > chh * NAV_SCALE * 0.95) return null;
-    if (!cm.open) return Math.abs(u) < 1.6 * cmIconK() && Math.abs(y - cmMidY()) < chh * NAV_SCALE * 0.95 * cmIconK() ? { zone: 'icon', item: -1 } : null;
+    if (!cm.open) return Math.abs(u) < 3 && Math.abs(y - cmMidY()) < chh * NAV_SCALE * 0.95 ? { zone: 'icon', item: -1 } : null;
     if (u < cmLeft() - 1 || u > cmRight() + 1) return null;
     const item = cm.ranges.findIndex(([a, b]) => u >= a - 1 && u <= b + 1);
     return item >= 0 ? { zone: 'item', item } : { zone: 'bar', item: -1 };
@@ -1421,39 +1586,35 @@
     if (!cm.open && cm.t < 0.15 && cm.vis && now >= ic.gone) { ic.hit = now; ic.settle = now + 0.1 + rnd() * 0.12; ic.gone = Infinity; }
   }
   function maskContact(now) {
-    if (!cm.vis) return;
+    if (!cm.vis || moving(footQ())) return;
     const y0 = cmMidY() - chh * 1.3, y1 = cmMidY() + chh * 1.3, hy0 = cmMidY() - chh * 0.6, hy1 = cmMidY() + chh * 0.6;
     const ic = cm.icon, n = navCw();
-    if (now >= ic.hit && now < ic.gone) {
-      const k = cmIconK();
-      markRect(cm.cx - n * k, cmMidY() - chh * 1.3 * k, cm.cx + n * k, cmMidY() + chh * 1.3 * k, false);
-      markHole(cm.cx - n * 0.45 * k, cmMidY() - chh * 0.6 * k, cm.cx + n * 0.45 * k, cmMidY() + chh * 0.6 * k);
-    }
-    if (cm.t <= 0) return;
+    if (now >= ic.hit && now < ic.gone) markHole(cmX() - n * 0.45, hy0, cmX() + n * 0.45, hy1);
+    if (cm.t <= 0 && now < ic.hit) return;
     const L = cmLeft(), R = cmRight();
-    markRect(cm.cx + (L - 0.5) * n, y0, cm.cx + (R + 0.5) * n, y1, false);
-    for (const u of [L, R]) markHole(cm.cx + (u - 0.35) * n, hy0, cm.cx + (u + 0.35) * n, hy1);
-    for (const g of cm.glyphs) if (g.c && g.c.inside) markHole(cm.cx + (g.u - 0.35) * n, hy0, cm.cx + (g.u + 0.35) * n, hy1);
+    markRect(cmX() + (L - 0.5) * n, y0, cmX() + (R + 0.5) * n, y1, false);
+    for (const u of [L, R]) markHole(cmX() + (u - 0.35) * n, hy0, cmX() + (u + 0.35) * n, hy1);
+    for (const g of cm.glyphs) if (g.c && g.c.inside) markHole(cmX() + (g.u - 0.35) * n, hy0, cmX() + (g.u + 0.35) * n, hy1);
   }
   function drawContact(now) {
     const ic = cm.icon;
     if (!ic || !cm.vis && now >= ic.gone) return;
+    if (moving(footQ())) { drawFootTransit(now); return; }   // on its way between Home and the foot of another page
     ctx.font = `${fs * NAV_SCALE}px ${MONO}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const y = cmMidY(), n = navCw();
     if (now >= ic.hit && now < ic.gone) {
-      const g = now < ic.settle || isLoose(cm.ib) ? garbChar(9301, now) : CM_ICON;
-      ctx.font = `${fs * NAV_SCALE * cmIconK()}px ${MONO}`;
-      const m = ctx.measureText(g), inkMid = ((m.actualBoundingBoxRight || 0) - (m.actualBoundingBoxLeft || 0)) / 2;
-      ctx.fillStyle = col(1, 0.5);
-      glyph(g, cm.cx - inkMid + cm.ib.ox, y + cm.ib.oy);
-      ctx.font = `${fs * NAV_SCALE}px ${MONO}`;
+      ctx.fillStyle = col(1, 0.6);
+      glyph(now < ic.settle || isLoose(cm.ib) ? garbChar(9301, now) : CM_ICON, cmX() + cm.ib.ox, y + cm.ib.oy);
+    }
+    if (cm.t > 0 || (cm.vis && now >= ic.hit)) {
+      const forming = cm.t === 0 && now < ic.settle;   // the brackets form with the +
+      ctx.fillStyle = col(1, 0.6);
+      glyph(forming || isLoose(cm.bl) ? garbChar(9390, now) : '[', cmX() + cmLeft() * n + cm.bl.ox, y + cm.bl.oy);
+      glyph(forming || isLoose(cm.br) ? garbChar(9391, now) : ']', cmX() + cmRight() * n + cm.br.ox, y + cm.br.oy);
     }
     if (cm.t > 0) {
-      ctx.fillStyle = col(1, 0.6);
-      glyph(isLoose(cm.bl) ? garbChar(9390, now) : '[', cm.cx + cmLeft() * n + cm.bl.ox, y + cm.bl.oy);
-      glyph(isLoose(cm.br) ? garbChar(9391, now) : ']', cm.cx + cmRight() * n + cm.br.ox, y + cm.br.oy);
       const copied = cm.copied >= 0 && now - cm.copiedAt < 1.3;
       for (const g of cm.glyphs) {
         const c = g.c;
@@ -1463,7 +1624,7 @@
         ctx.fillStyle = garb ? col((g.id % 7) ? 1 : 3, 0.8)
           : copied && g.k === cm.copied ? col(T_GREEN, 0.9)
           : col(2, 0.72 + 0.28 * (lit ? cm.hk : 0));
-        glyph(garb ? garbChar(9400 + g.id * 17, now) : g.ch, cm.cx + g.u * n + c.ox, y + c.oy);
+        glyph(garb ? garbChar(9400 + g.id * 17, now) : g.ch, cmX() + g.u * n + c.ox, y + c.oy);
       }
     }
     ctx.textAlign = 'left';
@@ -1512,7 +1673,7 @@
   const koiArrive = k => koiAt + k * KOI_GAP;      // red-and-white first, then gold, then silver
   // when its turn comes, a koi swims in from just beyond one edge of the screen
   function koiShow(f) {
-    f.shown = true;
+    f.shown = true; f.leaving = false;
     const L = kL * f.size, side = Math.floor(rnd() * 4);
     const u = 0.15 + rnd() * 0.7;                  // where along that edge
     const out = L * 0.15;                          // the snout starts just out of sight
@@ -1541,11 +1702,29 @@
     f.targetT = 8 + rnd() * 8;
   }
 
+  // off to another page: each koi swims on the way it is facing until it is out of sight
+  function koiLeave() {
+    for (const f of koi) {
+      if (!f.shown) continue;
+      f.leaving = true; f.idle = 0; f.flee = 0;
+      f.target = { x: f.x + Math.cos(f.a) * (W + H), y: f.y + Math.sin(f.a) * (W + H) };
+      f.targetT = 60;
+    }
+  }
+  // back Home: one still on its way out turns back into the pond; the others swim in again, one by one
+  function koiReturn(now) {
+    let k = 0;
+    for (const f of koi) {
+      if (f.leaving) { f.leaving = false; f.target = null; continue; }
+      if (!f.shown) f.backAt = now + 0.4 + 1.2 * k++;
+    }
+  }
+
   // a click near a koi startles it: it darts away from the ripple
   function koiStartle(x, y, now) {
     if (now < koiAt) return;
     for (const f of koi) {
-      if (!f.shown || Math.hypot(f.x - x, f.y - y) > kL * 1.3) continue;
+      if (!f.shown || f.leaving || Math.hypot(f.x - x, f.y - y) > kL * 1.3) continue;
       const a = Math.atan2(f.y - y, f.x - x);
       f.target = { x: clamp(f.x + Math.cos(a) * kL * 2.5, kL * 0.4, W - kL * 0.4),
                    y: clamp(f.y + Math.sin(a) * kL * 2.5, kL * 0.4, H - kL * 0.4) };
@@ -1555,10 +1734,15 @@
 
   function updateKoi(dt, now) {
     if (now < koiAt) return;
-    koi.forEach((f, k) => { if (!f.shown && now >= koiArrive(k)) koiShow(f); });
+    // none come in while another page is up
+    koi.forEach((f, k) => { if (!f.shown && !route && now >= Math.max(koiArrive(k), f.backAt || 0)) koiShow(f); });
     for (const f of koi) {
       if (!f.shown) continue;
       const L = kL * f.size;
+      if (f.leaving) {
+        if (f.x < -L * 1.5 || f.x > W + L * 1.5 || f.y < -L * 1.5 || f.y > H + L * 1.5) { f.shown = false; f.leaving = false; continue; }
+        f.targetT = 60;
+      }
       if (!f.target || f.targetT <= 0) koiTarget(f);
       f.targetT -= dt; f.flee = Math.max(0, f.flee - dt);
       if (f.idle > 0) f.idle -= dt;
@@ -1745,7 +1929,7 @@
           const gr = Math.floor(py / chh), gc = Math.floor(px / cw);
           if (gr >= 0 && gr < rows && gc >= 0 && gc < cols) {
             const gi = gr * cols + gc;
-            if ((!GLYPH_HALO && kmask[gi] === maskStamp) || (kind[gi] && now >= hit[gi] && now < gone[gi])) continue;
+            if ((!GLYPH_HALO && kmask[gi] === maskStamp) || (kind[gi] && now >= hit[gi] && now < gone[gi] && pgState(pg.nameTh[gi]) < 2)) continue;
           }
           if (koiShy) {
             const ex = Math.max(koiShy[0] - px, 0, px - koiShy[2]), ey = Math.max(koiShy[1] - py, 0, py - koiShy[3]);
@@ -1771,8 +1955,9 @@
     for (const i of nameCells) { hit[i] = now + rnd() * 0.25; settle[i] = hit[i] + 0.4 + rnd() * 0.6; }
     setTag(0, now, 'reveal');
     tag.nextAt = now + 1.2 + TAG_FIRST;
-    for (const e of navEls) if (e.role === 'plus' || e.role === 'bracket') { e.hit = now + 1.3 + rnd() * 0.25; e.settle = e.hit + 0.2 + rnd() * 0.3; }
-    navReadyAt = now + 1.9;
+    for (const e of pg.cells) { e.hit = now + 0.9 + rnd() * 0.3; e.from = 0; e.settle = e.hit + 0.25 + rnd() * 0.35; }
+    pg.readyAt = now + 1.5;
+    musReadyAt = now + 1.9;
     cmReadyAt = now + 1.9;
     for (const e of sap.cells) { e.hit = now + 1.5 + rnd() * 0.3; e.settle = e.hit + 0.2 + rnd() * 0.35; }
     sap.readyAt = now + 2.2;
@@ -1799,18 +1984,14 @@
       return;                                               // links fire on click
     }
     if (cm.open && e.pointerType === 'touch') closeContact(now);
-    const z = navZone(x, y, now);
-    if (z) {
-      if (z.zone === 'plus') openNav(now);                  // a tap (or click) on the [ + ] opens it too
-      else if (z.zone === 'bar' && e.pointerType === 'touch') closeNav(now);  // tap the bar's blank part to close
-      return;                                               // links fire on click; no ripple here
+    if (pgZone(x, y, now) >= 0) return;                     // the page links fire on click; no ripple here
+    if (!route && pageP === 0) {                            // the tree is only there at Home
+      if (treeGrown(now)) {
+        if (inBox(tree.box, x, y)) { startDrag(e); return; }
+        closeTree(now);                                     // a click beside it folds it away (and still ripples)
+      }
+      if (sapReady(now) && inBox(sapBox(), x, y)) { growTree(now); return; }
     }
-    if (navOpen && e.pointerType === 'touch') closeNav(now); // on phones, a tap elsewhere closes it
-    if (treeGrown(now)) {
-      if (inBox(tree.box, x, y)) { startDrag(e); return; }
-      closeTree(now);                                       // a click beside it folds it away (and still ripples)
-    }
-    if (sapReady(now) && inBox(sapBox(), x, y)) { growTree(now); return; }
     ripples.push({ x, y, t0: now, id: ++rippleId });
     koiStartle(x, y, now);
     if (ripples.length > 4) ripples.shift();
@@ -1829,32 +2010,14 @@
     const now = performance.now() / 1000;
     if (leaving) return;
     const [x, y] = local(e);
-    const z = navZone(x, y, now);
-    if (z && z.zone === 'item' && now - navOpenedAt > 0.35) activateNav(z.item, e, now);  // not the tap that opened it
+    const k = pgZone(x, y, now);
+    if (k >= 0) {
+      if (e.pointerType === 'touch') pgWave(k, (x - W / 2) / navCw(), now);   // no hover on phones: the tap sends the garble
+      goPage(PAGES[k].id, now);
+    }
     const cz = cmZone(x, y, now);
     if (cz && cz.zone === 'item' && now - cm.openedAt > 0.35) activateContact(cz.item, e, now);
   });
-  // leaving: everything scrambles and melts back into the rain, then the next page forms out of it
-  function leave(href) {
-    const now = performance.now() / 1000;
-    leaving = true;
-    scrambleFrom.fill(0);
-    for (const i of nameCells) { settle[i] = now + 0.05 + rnd() * 0.3; gone[i] = settle[i]; }
-    for (const el of navEls) if (now >= el.hit && now < el.gone) el.settle = el.gone = now + 0.05 + rnd() * 0.3;
-    setTimeout(() => { location.href = href; }, 420);
-  }
-  // coming back with the browser's back button: show the page as it was
-  addEventListener('pageshow', e => {
-    if (!e.persisted) return;
-    leaving = false;
-    gone.fill(Infinity); settle.fill(0); scrambleFrom.fill(0);
-    navOpen = false; navHover = -1; navCloseAt = Infinity; navT = 0;
-    for (const el of navEls) {
-      if (el.role === 'plus' || el.role === 'bracket') { el.hit = 0; el.settle = 0; el.gone = Infinity; }
-      else { el.hit = Infinity; el.gone = Infinity; }
-    }
-  });
-
   const garbChar = (i, now) => {
     const h = (Math.imul(i, 2654435761) ^ Math.imul(Math.floor(now * 15), 40503)) >>> 0;
     return GARB[h % GARB.length];
@@ -1903,36 +2066,20 @@
       tag.nextAt = now + TAG_EACH;
     }
 
-    // nav: with a mouse, hovering the [ + ] opens it; it folds back shortly after the pointer leaves
-    const z = pointer ? navZone(pointer.x, pointer.y, now) : null;
-    if (pointerKind !== 'touch' && !leaving) {
-      if (z && z.zone === 'plus') openNav(now);
-      if (navOpen) {
-        if (z) navCloseAt = Infinity;
-        else if (navCloseAt === Infinity) navCloseAt = now + 0.35;
-        if (now >= navCloseAt) closeNav(now);
-      }
-    }
-    const nh = navOpen && z && z.zone === 'item' && now - navOpenedAt > 0.3 ? z.item : -1;
-    if (nh >= 0 && nh !== navHover) {                         // a link flickers as you reach it
-      for (const el of navEls) if (el.item === nh && el.role === 'label') el.settle = Math.max(el.settle, now + 0.04 + rnd() * 0.16);
-    }
-    navHover = nh;
-    for (let k = 0; k < navK.length; k++) navK[k] += ((navHover === k ? 1 : 0) - navK[k]) * Math.min(1, dt * 10);
-    stepNav(dt, now);
+    stepPages(dt, now);
     stepMusic(dt, now);
     stepContact(dt, now);
 
     // sapling: grows a little under the mouse, through garble
-    const sh = !!(pointerKind !== 'touch' && sapReady(now) && pointer && inBox(sapBox(), pointer.x, pointer.y));
+    const sh = !!(pointerKind !== 'touch' && sapReady(now) && pageP === 0 && pointer && inBox(sapBox(), pointer.x, pointer.y));
     if (sapReady(now) && sh !== sap.hover) sapHover(sh, now);
 
     updateTree(dt, now);
     updateKoi(dt, now);
 
-    const overTree = pointer && treeGrown(now) && inBox(tree.box, pointer.x, pointer.y);
+    const overTree = pointer && pageP === 0 && treeGrown(now) && inBox(tree.box, pointer.x, pointer.y);
     const cmz = pointer ? cmZone(pointer.x, pointer.y, now) : null;
-    cv.style.cursor = drag ? 'grabbing' : state === 'rain' || sap.hover || mus.hover || (cmz && cmz.zone !== 'bar') || (z && z.zone !== 'bar') ? 'pointer' : overTree ? 'grab' : 'default';
+    cv.style.cursor = drag ? 'grabbing' : state === 'rain' || sap.hover || mus.hover || (cmz && cmz.zone !== 'bar') || pg.hover >= 0 ? 'pointer' : overTree ? 'grab' : 'default';
 
     // ripples: as the ring passes a cell, nudge it outward; a spring pulls it home
     ripples = ripples.filter(R => now - R.t0 < RIPPLE_LIFE);
@@ -2031,27 +2178,17 @@
       if (now < s.from) v = s.old;
       else if (now < s.until) garb = (s.old && s.old.ch.trim()) || (s.nu && s.nu.ch.trim()) || (s.old && s.old.w === 0) || (s.nu && s.nu.w === 0);
       else v = s.nu;
+      // on its way to another page the intro garbles away cell by cell (and forms again coming Home)
+      const ps = pgState(0.07 + 0.37 * hash01(i * 7 + 3));
+      if (ps === 2) continue;
+      if (ps === 1 && ((v && v.ch.trim()) || garb)) garb = true;
       if (!garb && (!v || (v.w === 1 && v.ch === ' '))) continue;
       if (i < n && !GLYPH_HALO) mask[i] = kmask[i] = maskStamp;
       // the right half of a wide character is drawn by its left half (clearing it here would cut the glyph)
       if (!garb && v.w === 0) continue;
       tagShow.push([i, v, garb]);
     }
-    // the nav keeps a strip clear, as wide as whatever of it is showing
-    let nLo = Infinity, nHi = -Infinity;
-    for (const e of navEls) {
-      if (now < e.hit || now >= e.gone) continue;
-      const u = e.role === 'bracket' ? bracketCol(e) : e.c;
-      nLo = Math.min(nLo, u); nHi = Math.max(nHi, u);
-    }
-    if (nLo <= nHi) markRect(navX(nLo), navMidY() - chh * 1.3, navX(nHi) + navCw(), navMidY() + chh * 1.3, false);
-    for (const e of navEls) {                        // the koi only keep out of the glyphs themselves
-      if (now < e.hit || now >= e.gone) continue;
-      if (e.role === 'blank' && !navOpen) continue;
-      if (e.ch === ' ' && now >= e.settle) continue;
-      const x = navX(e.role === 'bracket' ? bracketCol(e) : e.c);
-      markHole(x + navCw() * 0.15, navMidY() - chh * 0.6, x + navCw() * 0.85, navMidY() + chh * 0.6);
-    }
+    maskPages(now);
     maskMusic(now);
     maskContact(now);
 
@@ -2073,7 +2210,7 @@
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c;
         if (mask[i] === maskStamp) continue;
-        if (kind[i] && now >= hit[i] && now < gone[i]) continue;
+        if (kind[i] && now >= hit[i] && now < gone[i] && pgState(pg.nameTh[i]) < 2) continue;
         const x = c * cw;
         // faint digits shimmer in and out; passing streams light them up (never glaring)
         const shimmer = 0.45 + 0.55 * Math.sin(now * tw[i] + twp[i]);
@@ -2089,20 +2226,23 @@
       }
     }
 
-    drawTree(now, nT);
-    drawSapling(now);
+    // on another page the tree (and the sapling) break up into garble, thinning out until they are gone
+    if (pageP < 0.75) {
+      drawTree(now, nT);
+      drawSapling(now);
+    }
 
     // the name
     ctx.font = `${fs}px ${MONO}`;
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
     const vis = [];
-    for (const i of nameCells) if (now >= hit[i] && now < gone[i]) vis.push(i);
+    for (const i of nameCells) if (now >= hit[i] && now < gone[i] && pgState(pg.nameTh[i]) < 2) vis.push(i);
     ctx.fillStyle = BGC;
     for (const i of vis) ctx.fillRect((i % cols) * cw + ox[i], ((i / cols) | 0) * chh + oy[i], cw + 0.5, chh + 0.5);
     for (const i of vis) {
       const px = (i % cols) * cw + ox[i], py = ((i / cols) | 0) * chh + oy0 + oy[i];
-      if ((now < settle[i] && now >= scrambleFrom[i]) || (kind[i] !== 2 && loose(i))) {
+      if ((now < settle[i] && now >= scrambleFrom[i]) || (kind[i] !== 2 && loose(i)) || pgState(pg.nameTh[i]) === 1) {
         // scrambled while forming, or while knocked loose; snaps back home as itself
         ctx.fillStyle = col((i % 7) ? 1 : 3, kind[i] === 2 ? 0.5 : 0.85);
         ctx.fillText(garbChar(i, now), px, py);
@@ -2131,35 +2271,9 @@
       }
     }
 
-    // the nav, in its larger type (one glyph per column, even while the + and the links hand over)
-    ctx.font = `${fs * NAV_SCALE}px ${MONO}`;
-    const ny = navMidY() - fs * NAV_SCALE / 2;
-    const drawn = new Set();
-    for (const e of navEls) {
-      const i = e.i;
-      if (now < e.hit || now >= e.gone) continue;
-      const lz = loose(i);
-      if (e.role === 'bracket') {                  // slides between columns, so it is drawn on its own
-        ctx.fillStyle = col(1, 0.6);
-        glyph(now < e.settle || lz ? garbChar(i, now) : e.ch, navX(bracketCol(e)) + ox[i], ny + oy[i]);
-        continue;
-      }
-      if (drawn.has(e.c)) continue;
-      drawn.add(e.c);
-      const px = navX(e.c) + ox[i], py = ny + oy[i];
-      if (now < e.settle || lz) {
-        if (e.role === 'blank' && !navOpen) continue;
-        ctx.fillStyle = e.role === 'blank' ? col(1, 0.32) : col((i % 7) ? 1 : 3, 0.8);
-        glyph(garbChar(i, now), px, py);
-        continue;
-      }
-      if (e.ch === ' ') continue;
-      ctx.fillStyle = e.role === 'plus' ? col(1, 0.6) : col(2, 0.72 + 0.28 * navK[e.item]);
-      glyph(e.ch, px, py);
-    }
-    ctx.font = `${fs}px ${MONO}`;
     drawMusic(now);
     drawContact(now);
+    drawPages(now);
   }
 
   function drawSapling(now) {
@@ -2169,7 +2283,9 @@
     for (let k = 0; k < sap.cells.length; k++) {
       const e = sap.cells[k], v = sapCell(e, k, now);
       if (!v) continue;
-      const [chr, garb] = v;
+      const ps = pgState(0.03 + 0.4 * hash01(k * 5 + 7), 0.08);
+      if (ps === 2) continue;
+      const chr = v[0], garb = v[1] || ps === 1;
       // the bottom row is ground; wood is brown; leaves are greens with the odd yellow, like the big tree
       const h = hash01(e.dr * 131 + e.dc + 40);
       const ground = e.dr === 0 && '_.,'.includes(chr);
