@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Yu-Chia Chang</title>
+<!-- the tab icon: the Old Persian sign SA (𐎿), drawn as wedges so it shows on every device -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23191919'/><path fill='%23e0e0e0' d='M6.2 4.6Q8.8 3.7 11.4 4.6Q10.8 16.4 8.9 28.2Q6.8 16.4 6.2 4.6ZM13.2 6.6Q12.3 9.3 13.2 12.0Q19.4 11.3 25.6 9.9Q19.4 7.3 13.2 6.6ZM15.0 13.3Q14.1 16.0 15.0 18.7Q21.5 18.0 28.0 16.6Q21.5 14.0 15.0 13.3ZM13.2 20.0Q12.3 22.7 13.2 25.4Q19.4 24.7 25.6 23.6Q19.4 20.7 13.2 20.0Z'/></svg>">
 <!-- what search results and link previews show (the page itself is drawn on a canvas) -->
 <meta name="description" content="Yu-Chia Chang — CS student | I code, create, and occasionally make things look cool.">
 <meta property="og:type" content="website">
@@ -173,6 +175,10 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const TAU = Math.PI * 2;
   const hash01 = i => (Math.imul(i + 1, 2654435761) >>> 0) / 4294967296;
+
+  // while you are on another tab, this one's title is a little fish
+  const TITLE = document.title, TITLE_AWAY = '><(((\u00B0>';
+  document.addEventListener('visibilitychange', () => { document.title = document.hidden ? TITLE_AWAY : TITLE; });
 
   // tones: gray, light, white, green, brown, blue
   const T_GREEN = 3, T_BROWN = 4, T_BLUE = 5, T_YELLOW = 6;
