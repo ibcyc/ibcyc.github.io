@@ -181,11 +181,21 @@
   const TAU = Math.PI * 2;
   const hash01 = i => (Math.imul(i + 1, 2654435761) >>> 0) / 4294967296;
 
-  // while you are on another tab, this one's title is a little fish
-  const TITLE = document.title, TITLE_AWAY = '><(((\u00B0>';
-  // the tab says which page it is on (and turns into a fish while you are elsewhere)
-  const pageTitle = () => { const p = PAGES.find(p => p.id === route); return route ? `${p.label} \u00B7 ${TITLE}` : TITLE; };
-  document.addEventListener('visibilitychange', () => { document.title = document.hidden ? TITLE_AWAY : pageTitle(); });
+  const TITLE = document.title;
+  // the tab says which page it is on, kept short (Home has the full name; the fish is for when you are elsewhere)
+  const pageTitle = () => { const p = PAGES.find(p => p.id === route); return route ? `${p.label} | ibcyc` : TITLE; };
+  // while you are on another tab the title is a fish blowing bubbles. A frame a second: that is about
+  // as often as a browser lets a tab in the background change anything
+  const NB = '\u00A0';                             // spaces the tab bar would otherwise squeeze out
+  const FISH = ['', ' o', '  O', '   \u00B0'].map(b => '><(((\u00B0>' + b.replace(/ /g, NB));
+  let fishT = 0, fishK = 0;
+  document.addEventListener('visibilitychange', () => {
+    clearInterval(fishT);
+    if (!document.hidden) { document.title = pageTitle(); return; }
+    fishK = 0;
+    document.title = FISH[0];
+    fishT = setInterval(() => { fishK = (fishK + 1) % FISH.length; document.title = FISH[fishK]; }, 1000);
+  });
   document.title = pageTitle();
 
   // tones: gray, light, white, green, brown, blue
@@ -510,7 +520,7 @@
     const a1 = pgActive();
     // the gold passes from one link to the other
     for (const k of [a0, a1]) { const m = pg.items[k]; if (m) pgWave(k, (m.u0 + m.u1) / 2, now); }
-    document.title = document.hidden ? TITLE_AWAY : pageTitle();
+    if (!document.hidden) document.title = pageTitle();   // (in the background the fish keeps the title)
     closeContact(now);
     if (!was && nu) koiLeave();                    // off to another page: the koi swim away
     if (was && !nu) koiReturn(now);                // back Home: they swim back in
