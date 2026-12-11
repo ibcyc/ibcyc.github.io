@@ -201,6 +201,7 @@
   // nav
   let navEls = [], navItems = [], navBox = null, navR = 0, navPivot = 0, navPivotX = 0;
   let navOpen = false, navOpenedAt = 0, navCloseAt = Infinity, navReadyAt = Infinity;
+  let cmReadyAt = Infinity;                       // the envelope: up after the reveal, and it stays while the tree grows
   let navHover = -1, navK = NAV.map(() => 0), navT = 0;
   // sapling
   const sap = { cx: 0, by: 0, hover: false, cells: [], readyAt: Infinity, gone: Infinity };
@@ -241,7 +242,7 @@
       // resized after the reveal: show everything straight away
       hit.fill(0); settle.fill(0); scrambleFrom.fill(0);
       setTag(tag.idx, 0, 'instant');
-      navReadyAt = 0;
+      navReadyAt = 0; cmReadyAt = 0;
       for (const e of navEls) if (e.role === 'plus' || e.role === 'bracket') { e.hit = 0; e.settle = 0; }
       sap.readyAt = 0;
       for (const e of sap.cells) { e.hit = 0; e.settle = 0; }
@@ -1250,6 +1251,9 @@
     cm.vis = false; cm.open = false; cm.t = 0; cm.hl = cm.hr = 1; cm.hover = -1; cm.glyphs = []; cm.cells = new Map();
   }
   const cmMidY = () => (cm.r + 0.5) * chh;
+  // on phones the type is small and the ✉ (borrowed from another font) smaller still: draw it bigger there,
+  // with a bigger spot to tap. The links it opens keep their size
+  const cmIconK = () => W < 760 ? 1.9 : 1;
   // the links between the brackets, in nav units from the middle. Each link keeps its own centre: the one
   // under the mouse grows into its address around that centre and the others step aside, so the
   // pointer stays on the link it is reading
@@ -1279,10 +1283,10 @@
   const cmLeft = () => -(1 + (cm.hl - 1) * ease(cm.t));
   const cmRight = () => 1 + (cm.hr - 1) * ease(cm.t);
   function cmZone(x, y, now) {
-    if (!cm.vis || state === 'rain' || leaving || now < navReadyAt) return null;
-    if (Math.abs(y - cmMidY()) > chh * NAV_SCALE * 0.95) return null;
+    if (!cm.vis || state === 'rain' || leaving || now < cmReadyAt) return null;
     const u = (x - cm.cx) / navCw();
-    if (!cm.open) return Math.abs(u) < 1.6 ? { zone: 'icon', item: -1 } : null;
+    if (cm.open && Math.abs(y - cmMidY()) > chh * NAV_SCALE * 0.95) return null;
+    if (!cm.open) return Math.abs(u) < 1.6 * cmIconK() && Math.abs(y - cmMidY()) < chh * NAV_SCALE * 0.95 * cmIconK() ? { zone: 'icon', item: -1 } : null;
     if (u < cmLeft() - 1 || u > cmRight() + 1) return null;
     const item = cm.ranges.findIndex(([a, b]) => u >= a - 1 && u <= b + 1);
     return item >= 0 ? { zone: 'item', item } : { zone: 'bar', item: -1 };
@@ -1314,7 +1318,7 @@
     if (it.href) window.open(it.href, '_blank', 'noopener');
   }
   function stepContact(dt, now) {
-    const want = state !== 'rain' && !leaving && now >= navReadyAt, ic = cm.icon;
+    const want = state !== 'rain' && !leaving && now >= cmReadyAt, ic = cm.icon;
     if (!ic) return;
     if (want && !cm.vis) { cm.vis = true; ic.hit = now + rnd() * 0.15; ic.settle = ic.hit + 0.25 + rnd() * 0.2; ic.gone = Infinity; }
     else if (!want && cm.vis) {
@@ -1364,8 +1368,9 @@
     const y0 = cmMidY() - chh * 1.3, y1 = cmMidY() + chh * 1.3, hy0 = cmMidY() - chh * 0.6, hy1 = cmMidY() + chh * 0.6;
     const ic = cm.icon, n = navCw();
     if (now >= ic.hit && now < ic.gone) {
-      markRect(cm.cx - n, y0, cm.cx + n, y1, false);
-      markHole(cm.cx - n * 0.45, hy0, cm.cx + n * 0.45, hy1);
+      const k = cmIconK();
+      markRect(cm.cx - n * k, cmMidY() - chh * 1.3 * k, cm.cx + n * k, cmMidY() + chh * 1.3 * k, false);
+      markHole(cm.cx - n * 0.45 * k, cmMidY() - chh * 0.6 * k, cm.cx + n * 0.45 * k, cmMidY() + chh * 0.6 * k);
     }
     if (cm.t <= 0) return;
     const L = cmLeft(), R = cmRight();
@@ -1382,9 +1387,11 @@
     const y = cmMidY(), n = navCw();
     if (now >= ic.hit && now < ic.gone) {
       const g = now < ic.settle ? garbChar(9301, now) : CM_ICON;
+      ctx.font = `${fs * NAV_SCALE * cmIconK()}px ${MONO}`;
       const m = ctx.measureText(g), inkMid = ((m.actualBoundingBoxRight || 0) - (m.actualBoundingBoxLeft || 0)) / 2;
       ctx.fillStyle = col(1, 0.5);
       ctx.fillText(g, cm.cx - inkMid, y);
+      ctx.font = `${fs * NAV_SCALE}px ${MONO}`;
     }
     if (cm.t > 0) {
       ctx.fillStyle = col(1, 0.6);
@@ -1709,6 +1716,7 @@
     tag.nextAt = now + 1.2 + TAG_FIRST;
     for (const e of navEls) if (e.role === 'plus' || e.role === 'bracket') { e.hit = now + 1.3 + rnd() * 0.25; e.settle = e.hit + 0.2 + rnd() * 0.3; }
     navReadyAt = now + 1.9;
+    cmReadyAt = now + 1.9;
     for (const e of sap.cells) { e.hit = now + 1.5 + rnd() * 0.3; e.settle = e.hit + 0.2 + rnd() * 0.35; }
     sap.readyAt = now + 2.2;
     if (KOI_ON) koiAt = now + 3.5;                     // the koi form a little after the name
