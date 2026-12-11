@@ -401,7 +401,7 @@
       const c = i % cols;
       let from, until;
       if (mode === 'instant') { from = until = 0; }
-      else if (mode === 'reveal') { from = now + 0.55 + rnd() * 0.3; until = from + 0.3 + rnd() * 0.4; }
+      else if (mode === 'reveal') { from = now + 0.4 + rnd() * 0.2; until = from + 0.2 + rnd() * 0.3; }   // right after the name
       else { from = now + (c - lo) / Math.max(1, hi - lo) * 0.7; until = from + 0.08 + rnd() * 0.16; }
       st.set(i, { old: mode === 'reveal' ? null : tag.map.get(i) || null, nu: next.get(i) || null, from, until });
     }
@@ -1954,16 +1954,18 @@
   function reveal(now) {
     state = 'reveal';
     revealAt = now;
-    for (const i of nameCells) { hit[i] = now + rnd() * 0.25; settle[i] = hit[i] + 0.4 + rnd() * 0.6; }
+    // first the name, then the intro, then the links, the [ + ], the note and the sapling all at once
+    for (const i of nameCells) { hit[i] = now + rnd() * 0.2; settle[i] = hit[i] + 0.3 + rnd() * 0.45; }
     setTag(0, now, 'reveal');
     tag.nextAt = now + 1.2 + TAG_FIRST;
-    for (const e of pg.cells) { e.hit = now + 0.9 + rnd() * 0.3; e.from = 0; e.settle = e.hit + 0.25 + rnd() * 0.35; }
-    pg.readyAt = now + 1.5;
-    musReadyAt = now + 1.9;
-    cmReadyAt = now + 1.9;
-    for (const e of sap.cells) { e.hit = now + 1.5 + rnd() * 0.3; e.settle = e.hit + 0.2 + rnd() * 0.35; }
-    sap.readyAt = now + 2.2;
-    if (KOI_ON) koiAt = now + 3.5;                     // the koi form a little after the name
+    const G = now + 0.95;                              // when the last group comes in
+    for (const e of pg.cells) { e.hit = G + rnd() * 0.15; e.from = 0; e.settle = e.hit + 0.2 + rnd() * 0.3; }
+    pg.readyAt = G + 0.4;
+    musReadyAt = G;
+    cmReadyAt = G;
+    for (const e of sap.cells) { e.hit = G + rnd() * 0.15; e.settle = e.hit + 0.2 + rnd() * 0.3; }
+    sap.readyAt = G + 0.5;
+    if (KOI_ON) koiAt = now + 2.5;                     // the koi come a little after everything is up
   }
 
   const RIPPLE_SPEED = 220, RIPPLE_LIFE = 1.2;
