@@ -1210,26 +1210,64 @@
     const p = ease(mus.p);
     if (p < 0.2) {                                 // the note, while the words are closed
       ctx.fillStyle = col(tone, mus.on ? 0.72 : 0.48);
-      const g = now < e.settle || p > 0.04 ? garbChar(9001, now) : MUS_NOTE;
+      const nb = mus.nb || body();
+      const g = now < e.settle || p > 0.04 || isLoose(nb) ? garbChar(9001, now) : MUS_NOTE;
       // centre the glyph's ink, not its box (the note comes from a fallback font with uneven sides)
       const m = ctx.measureText(g), inkMid = ((m.actualBoundingBoxRight || 0) - (m.actualBoundingBoxLeft || 0)) / 2;
-      ctx.fillText(g, mus.cx - inkMid, y);
+      ctx.fillText(g, mus.cx - inkMid + nb.ox, y + nb.oy);
     }
     if (p > 0.04) {                                // the words open from the middle out
       for (let j = 0; j < n; j++) {
         const edge = mid ? Math.abs(j - mid) / mid : 0;
         const show = p - edge * 0.55;              // when this letter's turn comes
         if (show <= 0) continue;
-        const x = mus.cx + (j - mid) * navCw();
-        const garb = show < 0.4 || now < mus.flick || now < e.settle;
+        const lb = (mus.lb && mus.lb[j]) || body();
+        const x = mus.cx + (j - mid) * navCw() + lb.ox;
+        const garb = show < 0.4 || now < mus.flick || now < e.settle || isLoose(lb);
         if (!garb && word[j] === ' ') continue;
         ctx.fillStyle = col(tone, garb ? 0.55 : mus.on ? 0.85 : 0.75);
-        ctx.fillText(garb ? garbChar(9200 + j * 13, now) : word[j], x, y);
+        ctx.fillText(garb ? garbChar(9200 + j * 13, now) : word[j], x, y + lb.oy);
       }
     }
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.font = `${fs}px ${MONO}`;
+  }
+
+  // ── a glyph that a ripple can knock loose: pushed outward as the ring passes, sprung back home ──
+  const body = () => ({ ox: 0, oy: 0, vx: 0, vy: 0, rid: 0 });
+  const isLoose = e => !!e && Math.abs(e.ox) + Math.abs(e.oy) > 2.5;   // scrambled while knocked loose
+  function knock(e, ex, ey, now, dt) {
+    for (const R of ripples) {
+      const age = now - R.t0, push = 105 * Math.pow(1 - age / RIPPLE_LIFE, 1.5);
+      if (push < 15 || e.rid === R.id) continue;
+      const dx = ex - R.x, dy = ey - R.y;
+      if (Math.hypot(dx, dy) > age * RIPPLE_SPEED) continue;
+      e.rid = R.id;
+      const a = Math.atan2(dy, dx) + (rnd() - 0.5) * 1.2, sp = push * (0.5 + rnd() * 0.7);
+      e.vx += Math.cos(a) * sp; e.vy += Math.sin(a) * sp;
+    }
+    if (!e.vx && !e.vy && !e.ox && !e.oy) return;
+    e.vx += (-55 * e.ox - 11 * e.vx) * dt; e.vy += (-55 * e.oy - 11 * e.vy) * dt;
+    e.ox += e.vx * dt; e.oy += e.vy * dt;
+    if (Math.abs(e.ox) + Math.abs(e.oy) < 0.05 && Math.abs(e.vx) + Math.abs(e.vy) < 0.5) e.ox = e.oy = e.vx = e.vy = 0;
+  }
+  // the note (and its words) and the envelope (and its menu) get knocked about like the [ + ]
+  function knockButtons(now, dt) {
+    const n = navCw();
+    if (mus.e) {
+      mus.nb = mus.nb || body();
+      knock(mus.nb, mus.cx, musMidY(), now, dt);
+      const word = MUS_WORDS[mus.on ? 1 : 0], mid = (word.length - 1) / 2;
+      mus.lb = mus.lb || [];
+      for (let j = 0; j < word.length; j++) knock(mus.lb[j] = mus.lb[j] || body(), mus.cx + (j - mid) * n, musMidY(), now, dt);
+    }
+    if (cm.icon) {
+      knock(cm.ib, cm.cx, cmMidY(), now, dt);
+      knock(cm.bl, cm.cx + cmLeft() * n, cmMidY(), now, dt);
+      knock(cm.br, cm.cx + cmRight() * n, cmMidY(), now, dt);
+      for (const g of cm.glyphs) if (g.c) knock(g.c, cm.cx + g.u * n, cmMidY(), now, dt);
+    }
   }
 
   // ══════════════════════════════════════════════════════════════════
@@ -1248,6 +1286,7 @@
     cm.r = Math.max(0, nameTop - (mus.r - navR));  // above the name, the same step as the note under the [ + ]
     cm.cx = centerCol * cw;                        // in line with the + and the note
     cm.icon = { hit: Infinity, settle: 0, gone: Infinity };
+    cm.ib = body(); cm.bl = body(); cm.br = body();
     cm.vis = false; cm.open = false; cm.t = 0; cm.hl = cm.hr = 1; cm.hover = -1; cm.glyphs = []; cm.cells = new Map();
   }
   const cmMidY = () => (cm.r + 0.5) * chh;
@@ -1349,7 +1388,7 @@
     for (const g of L.glyphs) {
       seen.add(g.id);
       let c = cm.cells.get(g.id);
-      if (!c) cm.cells.set(g.id, c = { ch: g.ch, settle: 0, inside: false, closing: false });
+      if (!c) cm.cells.set(g.id, c = { ch: g.ch, settle: 0, inside: false, closing: false, ...body() });
       const inside = cm.t > 0.04 && g.u > lo && g.u < hi;
       if (!cm.open) c.closing = true;
       else if (c.closing) { c.closing = false; c.inside = false; }   // reopened: start fresh
@@ -1386,27 +1425,27 @@
     ctx.textBaseline = 'middle';
     const y = cmMidY(), n = navCw();
     if (now >= ic.hit && now < ic.gone) {
-      const g = now < ic.settle ? garbChar(9301, now) : CM_ICON;
+      const g = now < ic.settle || isLoose(cm.ib) ? garbChar(9301, now) : CM_ICON;
       ctx.font = `${fs * NAV_SCALE * cmIconK()}px ${MONO}`;
       const m = ctx.measureText(g), inkMid = ((m.actualBoundingBoxRight || 0) - (m.actualBoundingBoxLeft || 0)) / 2;
       ctx.fillStyle = col(1, 0.5);
-      ctx.fillText(g, cm.cx - inkMid, y);
+      ctx.fillText(g, cm.cx - inkMid + cm.ib.ox, y + cm.ib.oy);
       ctx.font = `${fs * NAV_SCALE}px ${MONO}`;
     }
     if (cm.t > 0) {
       ctx.fillStyle = col(1, 0.6);
-      ctx.fillText('[', cm.cx + cmLeft() * n, y);
-      ctx.fillText(']', cm.cx + cmRight() * n, y);
+      ctx.fillText(isLoose(cm.bl) ? garbChar(9390, now) : '[', cm.cx + cmLeft() * n + cm.bl.ox, y + cm.bl.oy);
+      ctx.fillText(isLoose(cm.br) ? garbChar(9391, now) : ']', cm.cx + cmRight() * n + cm.br.ox, y + cm.br.oy);
       const copied = cm.copied >= 0 && now - cm.copiedAt < 1.3;
       for (const g of cm.glyphs) {
         const c = g.c;
         if (!c || !c.inside) continue;
-        const garb = c.closing || now < c.settle;
+        const garb = c.closing || now < c.settle || isLoose(c);
         const lit = g.k === cm.hover;
         ctx.fillStyle = garb ? col((g.id % 7) ? 1 : 3, 0.8)
           : copied && g.k === cm.copied ? col(T_GREEN, 0.9)
           : col(2, 0.72 + 0.28 * (lit ? cm.hk : 0));
-        ctx.fillText(garb ? garbChar(9400 + g.id * 17, now) : g.ch, cm.cx + g.u * n, y);
+        ctx.fillText(garb ? garbChar(9400 + g.id * 17, now) : g.ch, cm.cx + g.u * n + c.ox, y + c.oy);
       }
     }
     ctx.textAlign = 'left';
@@ -1920,6 +1959,8 @@
       e.ox += e.vx * dt; e.oy += e.vy * dt;
       if (Math.abs(e.ox) + Math.abs(e.oy) < 0.05 && Math.abs(e.vx) + Math.abs(e.vy) < 0.5) e.ox = e.oy = e.vx = e.vy = 0;
     }
+
+    knockButtons(now, dt);
 
     if (state === 'reveal' && now - revealAt > 3) state = 'done';
     if (state === 'done') {
