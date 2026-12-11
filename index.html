@@ -1931,10 +1931,13 @@
             const gi = gr * cols + gc;
             if ((!GLYPH_HALO && kmask[gi] === maskStamp) || (kind[gi] && now >= hit[gi] && now < gone[gi] && pgState(pg.nameTh[gi]) < 2)) continue;
           }
+          // at Home only under the text block; on another page the whole screen is text, so everywhere
+          let shy = 1;
           if (koiShy) {
             const ex = Math.max(koiShy[0] - px, 0, px - koiShy[2]), ey = Math.max(koiShy[1] - py, 0, py - koiShy[3]);
-            alpha *= 0.2 + 0.8 * smooth01(Math.hypot(ex, ey) / (kch * 4));
+            shy = 0.2 + 0.8 * smooth01(Math.hypot(ex, ey) / (kch * 4));
           }
+          alpha *= lerp(shy, 0.2, pageP);
           ctx.globalAlpha = alpha;
           ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
           ctx.fillText(chr, px, py);
@@ -1951,7 +1954,6 @@
   function reveal(now) {
     state = 'reveal';
     revealAt = now;
-    try { sessionStorage.setItem('ibcyc-revealed', '1'); } catch (_) {}
     for (const i of nameCells) { hit[i] = now + rnd() * 0.25; settle[i] = hit[i] + 0.4 + rnd() * 0.6; }
     setTag(0, now, 'reveal');
     tag.nextAt = now + 1.2 + TAG_FIRST;
@@ -2298,10 +2300,8 @@
 
   layout();
   addEventListener('resize', layout);
-  let seen = false;
-  try { seen = sessionStorage.getItem('ibcyc-revealed') === '1'; } catch (_) {}
-  // first visit: a click forms it sooner, but it forms on its own after a couple of seconds
-  setTimeout(() => { if (state === 'rain') reveal(performance.now() / 1000); }, seen ? 350 : 2200);
+  // no waiting: the name starts forming out of the rain as soon as the page is up
+  requestAnimationFrame(() => { if (state === 'rain') reveal(performance.now() / 1000); });
   let last = performance.now();
   const frame = t => {
     const dt = Math.min((t - last) / 1000, 0.05);
