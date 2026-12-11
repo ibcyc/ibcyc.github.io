@@ -266,13 +266,24 @@
   }
 
   // keep the rain out of a rectangle (in CSS pixels) for this frame
-  // rain: keeps out of the whole area; koi: only where a glyph actually sits (holes = true), so a
-  // koi passing under the [ + ] or the note shows between the letters instead of a dark block
+  // the [ + ], the note and the envelope pass holes = false: the koi then keep out only of the glyphs
+  // themselves (markHole), so one passing under them shows between the letters. BUTTON_CLEAR: true
+  // also keeps the rain out of the whole area around them; false lets it fall right through
+  const BUTTON_CLEAR = false;
+  const TREE_CLEAR = false;                        // the same for the tree and the sapling
+  // GLYPH_HALO: the koi and the rain run right behind the intro, the buttons and the tree, and each
+  // glyph gets a thin outline in the background colour so it still reads. false brings back the
+  // old way: the koi skip those cells and the intro clears its own, leaving small dark boxes
+  const GLYPH_HALO = true;
+  function glyph(t, x, y) {
+    if (GLYPH_HALO) ctx.strokeText(t, x, y);
+    ctx.fillText(t, x, y);
+  }
   function markRect(x0, y0, x1, y1, holes = true) {
     const c0 = Math.max(0, Math.floor(x0 / cw)), c1 = Math.min(cols - 1, Math.floor(x1 / cw));
     const r0 = Math.max(0, Math.floor(y0 / chh)), r1 = Math.min(rows - 1, Math.floor(y1 / chh));
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-      mask[r * cols + c] = maskStamp;
+      if (holes || BUTTON_CLEAR) mask[r * cols + c] = maskStamp;
       if (holes) kmask[r * cols + c] = maskStamp;
     }
   }
@@ -856,7 +867,8 @@
     for (let k = 0; k < nT; k++) {
       const idx = ttouched[k];
       const x = tgx0 + (idx % TSC) * tcw, y = tgy0 + (idx / TSC | 0) * tchh;
-      markRect(x + 1, y + 1, x + tcw - 1, y + tchh - 1);
+      if (TREE_CLEAR) markRect(x + 1, y + 1, x + tcw - 1, y + tchh - 1);
+      else markHole(x + 1, y + 1, x + tcw - 1, y + tchh - 1);   // only the koi keep out
       if (x < bx0) bx0 = x; if (y < by0) by0 = y;
       if (x + tcw > bx1) bx1 = x + tcw; if (y + tchh > by1) by1 = y + tchh;
     }
@@ -879,9 +891,9 @@
       const deg = Math.atan2(Math.abs(sdy), Math.abs(sx)) * 57.3;
       return deg > 70 ? '|' : deg < 24 ? '_' : (sx * sdy < 0 ? '/' : '\\');
     });
-    // each glyph clears its cell, so the koi pass behind the tree
+    // with TREE_CLEAR each glyph clears its cell; otherwise the rain shows right through the tree
     ctx.fillStyle = BGC;
-    for (let k = 0; k < nT; k++) {
+    if (TREE_CLEAR) for (let k = 0; k < nT; k++) {
       const idx = ttouched[k];
       ctx.fillRect(tgx0 + (idx % TSC) * tcw, tgy0 + (idx / TSC | 0) * tchh, tcw + 0.5, tchh + 0.5);
     }
@@ -900,7 +912,7 @@
       if (style !== lastStyle) { ctx.fillStyle = style; lastStyle = style; }
       const chr = age < growDelay[i] + GROW_GARBLE || now - tree.closeAt > closeDelay(i) - GROW_GARBLE ? garbChar(i + 3, now)
         : T.BR[i] >= 0 && turn > 0.15 ? brCh[T.BR[i]] : T.CH[i];
-      ctx.fillText(chr, tgx0 + ((idx % TSC) + 0.5) * tcw, tgy0 + ((idx / TSC | 0) + 0.5) * tchh);
+      glyph(chr, tgx0 + ((idx % TSC) + 0.5) * tcw, tgy0 + ((idx / TSC | 0) + 0.5) * tchh);
     }
     for (const L of tree.falling) {
       tproj(L.x, L.row, L.z, tpt);
@@ -917,7 +929,7 @@
       ctx.fillStyle = L.co;
       ctx.translate(x, y);
       ctx.rotate(L.rot);
-      ctx.fillText(L.ch, 0, 0);
+      glyph(L.ch, 0, 0);
       ctx.restore();
     }
     ctx.textBaseline = 'top';
@@ -1220,7 +1232,7 @@
       const g = now < e.settle || p > 0.04 || isLoose(nb) ? garbChar(9001, now) : MUS_NOTE;
       // centre the glyph's ink, not its box (the note comes from a fallback font with uneven sides)
       const m = ctx.measureText(g), inkMid = ((m.actualBoundingBoxRight || 0) - (m.actualBoundingBoxLeft || 0)) / 2;
-      ctx.fillText(g, mus.cx - inkMid + nb.ox, y + nb.oy);
+      glyph(g, mus.cx - inkMid + nb.ox, y + nb.oy);
     }
     if (p > 0.04) {                                // the words open from the middle out
       for (let j = 0; j < n; j++) {
@@ -1232,7 +1244,7 @@
         const garb = show < 0.4 || now < mus.flick || now < e.settle || isLoose(lb);
         if (!garb && word[j] === ' ') continue;
         ctx.fillStyle = col(tone, garb ? 0.55 : mus.on ? 0.85 : 0.75);
-        ctx.fillText(garb ? garbChar(9200 + j * 13, now) : word[j], x, y + lb.oy);
+        glyph(garb ? garbChar(9200 + j * 13, now) : word[j], x, y + lb.oy);
       }
     }
     ctx.textAlign = 'left';
@@ -1435,13 +1447,13 @@
       ctx.font = `${fs * NAV_SCALE * cmIconK()}px ${MONO}`;
       const m = ctx.measureText(g), inkMid = ((m.actualBoundingBoxRight || 0) - (m.actualBoundingBoxLeft || 0)) / 2;
       ctx.fillStyle = col(1, 0.5);
-      ctx.fillText(g, cm.cx - inkMid + cm.ib.ox, y + cm.ib.oy);
+      glyph(g, cm.cx - inkMid + cm.ib.ox, y + cm.ib.oy);
       ctx.font = `${fs * NAV_SCALE}px ${MONO}`;
     }
     if (cm.t > 0) {
       ctx.fillStyle = col(1, 0.6);
-      ctx.fillText(isLoose(cm.bl) ? garbChar(9390, now) : '[', cm.cx + cmLeft() * n + cm.bl.ox, y + cm.bl.oy);
-      ctx.fillText(isLoose(cm.br) ? garbChar(9391, now) : ']', cm.cx + cmRight() * n + cm.br.ox, y + cm.br.oy);
+      glyph(isLoose(cm.bl) ? garbChar(9390, now) : '[', cm.cx + cmLeft() * n + cm.bl.ox, y + cm.bl.oy);
+      glyph(isLoose(cm.br) ? garbChar(9391, now) : ']', cm.cx + cmRight() * n + cm.br.ox, y + cm.br.oy);
       const copied = cm.copied >= 0 && now - cm.copiedAt < 1.3;
       for (const g of cm.glyphs) {
         const c = g.c;
@@ -1451,7 +1463,7 @@
         ctx.fillStyle = garb ? col((g.id % 7) ? 1 : 3, 0.8)
           : copied && g.k === cm.copied ? col(T_GREEN, 0.9)
           : col(2, 0.72 + 0.28 * (lit ? cm.hk : 0));
-        ctx.fillText(garb ? garbChar(9400 + g.id * 17, now) : g.ch, cm.cx + g.u * n + c.ox, y + c.oy);
+        glyph(garb ? garbChar(9400 + g.id * 17, now) : g.ch, cm.cx + g.u * n + c.ox, y + c.oy);
       }
     }
     ctx.textAlign = 'left';
@@ -1733,7 +1745,7 @@
           const gr = Math.floor(py / chh), gc = Math.floor(px / cw);
           if (gr >= 0 && gr < rows && gc >= 0 && gc < cols) {
             const gi = gr * cols + gc;
-            if (kmask[gi] === maskStamp || (kind[gi] && now >= hit[gi] && now < gone[gi])) continue;
+            if ((!GLYPH_HALO && kmask[gi] === maskStamp) || (kind[gi] && now >= hit[gi] && now < gone[gi])) continue;
           }
           if (koiShy) {
             const ex = Math.max(koiShy[0] - px, 0, px - koiShy[2]), ey = Math.max(koiShy[1] - py, 0, py - koiShy[3]);
@@ -2000,12 +2012,16 @@
   function draw(now) {
     ctx.fillStyle = BGC;
     ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = BGC;
+    ctx.lineWidth = Math.max(2, fs * 0.28);
+    ctx.lineJoin = 'round';
     maskStamp++;
     const nT = projectTree(now);                     // also keeps the rain out of the tree
-    sap.cells.forEach((e, k) => {                    // the rain stays out of the sapling's cells
+    sap.cells.forEach((e, k) => {                    // the koi (and with TREE_CLEAR the rain) stay out of the sapling's cells
       if (!sapCell(e, k, now)) return;
       const x = sap.cx + (e.dc - 0.5) * cw, y = sap.by - (e.dr + 1) * chh;
-      markRect(x + 1, y + 1, x + cw - 1, y + chh - 1);
+      if (TREE_CLEAR) markRect(x + 1, y + 1, x + cw - 1, y + chh - 1);
+      else markHole(x + 1, y + 1, x + cw - 1, y + chh - 1);
     });
 
     // which intro cells show, and what
@@ -2016,7 +2032,7 @@
       else if (now < s.until) garb = (s.old && s.old.ch.trim()) || (s.nu && s.nu.ch.trim()) || (s.old && s.old.w === 0) || (s.nu && s.nu.w === 0);
       else v = s.nu;
       if (!garb && (!v || (v.w === 1 && v.ch === ' '))) continue;
-      if (i < n) mask[i] = kmask[i] = maskStamp;
+      if (i < n && !GLYPH_HALO) mask[i] = kmask[i] = maskStamp;
       // the right half of a wide character is drawn by its left half (clearing it here would cut the glyph)
       if (!garb && v.w === 0) continue;
       tagShow.push([i, v, garb]);
@@ -2099,17 +2115,19 @@
     // the intro line
     for (const [i, v, garb] of tagShow) {
       const px = (i % cols) * cw + ox[i], py = ((i / cols) | 0) * chh + oy[i];
-      ctx.fillStyle = BGC;
-      ctx.fillRect(px, py, cw * (v && v.w === 2 ? 2 : 1) + 0.5, chh + 0.5);
+      if (!GLYPH_HALO) {
+        ctx.fillStyle = BGC;
+        ctx.fillRect(px, py, cw * (v && v.w === 2 ? 2 : 1) + 0.5, chh + 0.5);
+      }
       if (garb || loose(i)) {
         ctx.fillStyle = col((i % 7) ? 1 : 3, 0.7);
-        ctx.fillText(garbChar(i, now), px, py + oy0);
+        glyph(garbChar(i, now), px, py + oy0);
       } else if (v.w === 2) {
         ctx.fillStyle = col(1, 0.62);
-        ctx.fillText(v.ch, px + cw - fs / 2, py + oy0);
+        glyph(v.ch, px + cw - fs / 2, py + oy0);
       } else if (v.w === 1) {
         ctx.fillStyle = col(1, 0.62);
-        ctx.fillText(v.ch, px, py + oy0);
+        glyph(v.ch, px, py + oy0);
       }
     }
 
@@ -2123,7 +2141,7 @@
       const lz = loose(i);
       if (e.role === 'bracket') {                  // slides between columns, so it is drawn on its own
         ctx.fillStyle = col(1, 0.6);
-        ctx.fillText(now < e.settle || lz ? garbChar(i, now) : e.ch, navX(bracketCol(e)) + ox[i], ny + oy[i]);
+        glyph(now < e.settle || lz ? garbChar(i, now) : e.ch, navX(bracketCol(e)) + ox[i], ny + oy[i]);
         continue;
       }
       if (drawn.has(e.c)) continue;
@@ -2132,12 +2150,12 @@
       if (now < e.settle || lz) {
         if (e.role === 'blank' && !navOpen) continue;
         ctx.fillStyle = e.role === 'blank' ? col(1, 0.32) : col((i % 7) ? 1 : 3, 0.8);
-        ctx.fillText(garbChar(i, now), px, py);
+        glyph(garbChar(i, now), px, py);
         continue;
       }
       if (e.ch === ' ') continue;
       ctx.fillStyle = e.role === 'plus' ? col(1, 0.6) : col(2, 0.72 + 0.28 * navK[e.item]);
-      ctx.fillText(e.ch, px, py);
+      glyph(e.ch, px, py);
     }
     ctx.font = `${fs}px ${MONO}`;
     drawMusic(now);
@@ -2158,7 +2176,7 @@
       const t = ground ? T_GREEN : '|/\\_'.includes(chr) ? T_BROWN : h < 0.13 ? T_YELLOW : T_GREEN;
       const x = sap.cx + (e.dc - 0.5) * cw + e.ox, y = sap.by - (e.dr + 1) * chh + e.oy;
       ctx.fillStyle = col(t, garb ? 0.55 : ground ? 0.45 : t === T_BROWN ? 1 : 0.72 + h * 0.26);
-      ctx.fillText(garb ? garbChar(7000 + k, now) : chr, x, y);
+      glyph(garb ? garbChar(7000 + k, now) : chr, x, y);
     }
   }
 
