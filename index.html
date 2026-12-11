@@ -19,8 +19,9 @@
     --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, "Courier New", monospace;
   }
   html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  /* fills the page itself (not the window): if something takes room at the top, the canvas fits below it */
   canvas {
-    position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; cursor: pointer;
+    position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer;
     touch-action: manipulation; -webkit-tap-highlight-color: transparent;
   }
   /* everything is drawn on the canvas; this text is for screen readers and search */
@@ -231,12 +232,15 @@
   // sapling
   const sap = { cx: 0, by: 0, hover: false, cells: [], readyAt: Infinity, gone: Infinity };
 
+  // sized from the room the canvas really has (the CSS decides it), not from the window
   function layout() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    W = innerWidth; H = innerHeight;
+    const r = cv.getBoundingClientRect();
+    const w = Math.round(r.width), h = Math.round(r.height);
+    if (!w || !h) return;
+    if (w === W && h === H && cv.width === Math.round(w * dpr)) return;   // nothing changed: keep everything as it is
+    W = w; H = h;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    // size the canvas to exactly the visible area (100vh can be taller on phones), so taps line up
-    cv.style.width = `${W}px`; cv.style.height = `${H}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     fs = W < 760 ? clamp(W / 46, 8, 13) : clamp(Math.min(W, H) / 58, 10, 15);
     ctx.font = `${fs}px ${MONO}`;
@@ -2311,6 +2315,9 @@
   }
 
   layout();
+  // the canvas itself changing size (the window, zoom, anything taking room on the page);
+  // the window's own resize too, in case only the pixel density changed
+  new ResizeObserver(() => layout()).observe(cv);
   addEventListener('resize', layout);
   // no waiting: the name starts forming out of the rain as soon as the page is up
   requestAnimationFrame(() => { if (state === 'rain') reveal(performance.now() / 1000); });
