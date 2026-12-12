@@ -2,73 +2,8 @@
 // A normal script (no imports or fetch) so opening index.html locally also works.
 function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph, garbChar,
                           hash01, clamp, ease, art }) {
-  const repo = 'https://github.com/ibcyc/';
   const two = n => String(n).padStart(2,'0');
-  const media = 'assets/projects/';
-  const youtube = (videoId,cover,name,title,tag,description,art='night') => ({
-    group:'Arts', videoId, name, title, tag, description, art,
-    href:'https://www.youtube.com/watch?v='+videoId, images:['arts/'+cover+'.jpg']
-  });
-  const poolCredits = {
-    tutorial:['游泳池場景製作全流程','https://b23.tv/8vfem1Z'],
-    license:['Creative Commons Attribution 4.0','https://creativecommons.org/licenses/by/4.0/'],
-    models:[
-      ['Cyan Axolotl Minecraft','PaulaHumanesDonoso','https://skfb.ly/ootHG'],
-      ['Crocodile - minecraft','!RadHer','https://skfb.ly/6YDvy'],
-      ['Minecraft fox lamp','ellatamminen','https://skfb.ly/oT7xS'],
-      ['Minecraft Redstone Lamp','Mareon','https://skfb.ly/6n7Bo']
-    ]
-  };
-  // Image names are relative to assets/projects/. The first image is the cover.
-  const works = [
-    { name:'CharacterDesktop', group:'Builds', art:'cat', href:repo+'CharacterDesktop',
-      description:'Turn any picture into a desktop pet you can drag around and poke.' },
-    { name:'Dynamic Island Peek', group:'Builds', art:'island', href:repo+'dynamic-island-peek',
-      description:'Keep a favorite photo in the Dynamic Island with an iOS Live Activity.' },
-    { name:'Chamber', group:'Builds', art:'chamber', href:repo+'chamber',
-      description:'A Unity sandbox where moving the furniture changes how a character behaves.' },
-
-    { name:'Bloom Room', title:'Bloom Home', group:'Events', art:'room',
-      href:'https://devpost.com/software/roombloom-45ioes', tag:'StormHacks 2026',
-      images:[9,10,11,3,4,5,6,7,8,12,13,1,2].map(i=>'events/bloom-home/'+two(i)+'.jpg'),
-      description:'Roommates earn furniture for a shared 3D home by finishing chores.' },
-    { name:'PancreAI', group:'Events', art:'research',
-      href:'https://devpost.com/software/pancreai', tag:'Fall Hacks 2026',
-      images:['events/pancreai/01.jpg','events/pancreai/02.jpg'],
-      description:'A prototype for patients and clinicians to follow pancreatic cancer research.' },
-    { name:'Oh My Graph', group:'Events', art:'graph',
-      href:'https://ibcyc.itch.io/oh-my-graph', tag:'SFU Summer Summit 2026',
-      images:[1,4,5,2,3].map(i=>'events/oh-my-graph/'+two(i)+'.png'),
-      description:'Plot points and dodge obstacles to pass a math test in this Unity game.' },
-
-    youtube('88EY1HeXJFA','project-haven/short-film','Haven · Short Film','Project Haven – The Night Routine',
-      'Minecraft Short Film','An evening in Greenfield, told through a nightly routine.','havenWindow'),
-    youtube('9HJLW9TElLM','project-haven/timelapse','Haven · Timelapse','Project Haven – The Night Routine',
-      'Minecraft Cinematic Timelapse','The build behind the short film, block by block.','havenBuild'),
-    youtube('Put7lOcQJlM','ikinuki/part-1','Ikinuki · Part 1','Ikinuki – Part 1',
-      'Minecraft Building Timelapse','A small inn, a gentle corner of the world.'),
-    youtube('FK41nUk7NS0','ikinuki/part-2','Ikinuki · Part 2','Ikinuki – Part 2',
-      'Minecraft Building Timelapse','The little details make the place.'),
-    // YouTube plays this film on the deployed site but rejects loopback previews.
-    { ...youtube('5_BCfAecitM','snowridge-mansion/cover','Snowridge Mansion','Snowridge Mansion',
-      'Minecraft Showcase','A nighttime tour of the mansion and its furnished rooms.'),
-      external:['localhost','127.0.0.1','[::1]'].includes(location.hostname) },
-    youtube('qqtqjeRUORM','mentanico/cover','Mentanico','Mentanico',
-      'Minecraft Showcase','A closer look at the waterside buildings of Mentanico.'),
-    youtube('C2_VapZrCgc','fido-ads/cover','Fido Ads','Fido Ads',
-      'Stop Motion','A handmade phone comes to life, inspired by Fido commercials.'),
-    youtube('dxG5JwGIcPU','the-last-city/cover','The Last City','The Last City',
-      'Miniature Showcase','A look inside the miniature world of the ROKR Parallel World MR01S.'),
-    { name:'Pool', group:'Arts', art:'bridge', tag:'Blender · 3D Render',
-      images:['arts/pool/close.png','arts/pool/far.png'], credits:poolCredits,
-      description:'Two views of a tiled indoor pool shared by a few blocky visitors.' },
-
-    { name:'wbg1.com', title:'W&B Group', group:'Web', art:'light', website:true,
-      href:'https://wbg1.com/', images:['web/wbg-group/home.png'] }
-  ];
-
-  // Each category has its own wheel, counter and set of accessible buttons.
-  const filters = ['Builds','Events','Arts','Web'].filter(name=>works.some(w=>w.group===name));
+  const { filters, works, media } = projectCatalog();
   const groups = filters.map(name=>works.filter(w=>w.group===name));
   let items = groups[0];
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -132,234 +67,12 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
   status.setAttribute('aria-live','polite');
   ui.appendChild(status);
 
-  // YouTube needs an HTTP referrer. Keep a native link for local files and modified clicks.
-  const canEmbed = ['https:','http:'].includes(location.protocol);
-  const posters = new Map();
-  let poster = null, oldPoster = null, player = null;
-  let slide=0, paused=false, nextAt=0, slideChanged=-1;
-  function posterFor(file) {
-    if (!file) return null;
-    if (!posters.has(file)) {
-      const image = new Image();
-      image.src = media+file;
-      posters.set(file,image);
-    }
-    return posters.get(file);
-  }
-
-  // Only Pool has credits today. Keep the dialog separate from the canvas
-  // so long credits can scroll and each source is a native, focusable link.
-  const credits=document.createElement('dialog');
-  credits.setAttribute('aria-labelledby','project-credits-title');
-  credits.style.cssText='box-sizing:border-box;width:min(92vw,540px);max-height:84dvh;overscroll-behavior:contain;background:#191919;color:#ddd;border:1px solid #555;padding:clamp(16px,4vw,32px);font:15px/1.6 var(--mono)';
-  document.body.appendChild(credits);
-  const style=document.createElement('style');
-  style.textContent=`
-    dialog[aria-labelledby="project-credits-title"]::backdrop{background:rgba(0,0,0,.76)}
-    .project-control{font-family:var(--mono);color:#ccc;white-space:nowrap}
-    .project-control:not([hidden]){display:grid;place-items:center;line-height:1}
-    .project-control svg{width:1em;height:1em;display:block;pointer-events:none}
-    .project-control:hover,.project-control:focus-visible{color:#f0be54}
-    .project-control:focus-visible{outline:1px solid #f0be54!important}
-  `;
-  ui.appendChild(style);
-  function openCredits() {
-    const work=items[index], info=work.credits;
-    if (!info) return;
-    const add=(tag,text,parent=credits)=>{
-      const el=document.createElement(tag);
-      el.textContent=text;
-      parent.appendChild(el);
-      return el;
-    };
-    const source=([label,url],parent)=>{
-      const a=add('a',label,parent);
-      a.href=url; a.target='_blank'; a.rel='noopener noreferrer';
-      a.style.cssText='color:#eee;text-underline-offset:4px;text-decoration-color:#98783c';
-    };
-    credits.replaceChildren();
-    const close=add('button','[ × ]');
-    close.setAttribute('aria-label','Close credits');
-    close.style.cssText='float:right;background:none;border:0;color:#f0be54;font:inherit;cursor:pointer;padding:4px';
-    close.onclick=()=>credits.close();
-    const title=add('h2',work.name+' · Credits');
-    title.id='project-credits-title';
-    title.style.cssText='font-size:1.2em;margin:0';
-    add('div','Tutorial · 教程').style.cssText='margin:20px 0 6px;color:#f0be54';
-    source(info.tutorial);
-    add('div','Models · 其他模型素材').style.cssText='margin:20px 0 6px;color:#f0be54';
-    for (const [name,author,url] of info.models) {
-      const line=add('p','');
-      line.style.margin='10px 0';
-      source([name,url],line);
-      add('span',' by '+author,line).style.color='#bbb';
-    }
-    const license=add('p','All four models are licensed under ');
-    source(info.license,license);
-    credits.showModal();
-  }
-  credits.addEventListener('click',e=>{
-    const r=credits.getBoundingClientRect();
-    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) credits.close();
+  const preview = createProjectMedia({
+    ui, link, status, target, place, media, clock, mod, motion,
+    invalidateLayout() { stamp=''; }
   });
-  credits.addEventListener('close',()=>{ nextAt=clock()+3; });
-
-  function control(label,text,action) {
-    const button=target('button',label,action);
-    button.className='project-control';
-    button.textContent=text;
-    button.hidden=true;
-    return button;
-  }
-  const creditButton=control('Show credits','Credits',openCredits);
-  // Give transport icons a common optical center independent of font baselines.
-  function iconControl(label,action,path) {
-    const button=control(label,'',action);
-    button.innerHTML='<svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path/></svg>';
-    button.querySelector('path').setAttribute('d',path);
-    return button;
-  }
-  const back=iconControl('Previous image',()=>changeSlide(-1,true),'M9.5 2 11 3.5 6.5 8 11 12.5 9.5 14 3.5 8Z');
-  const forward=iconControl('Next image',()=>changeSlide(1,true),'M6.5 2 5 3.5 9.5 8 5 12.5 6.5 14 12.5 8Z');
-  const pausePath='M3.5 2.5h3v11h-3Z M9.5 2.5h3v11h-3Z';
-  const playPath='M4 2 14 8 4 14Z';
-  const pause=iconControl('Pause slideshow',()=>{
-    paused=!paused; nextAt=clock()+3; updateSlide();
-  },pausePath);
-  const count=document.createElement('span');
-  count.style.cssText='position:absolute;color:#bbb;font-family:var(--mono);text-align:center;white-space:nowrap';
-  count.hidden=true;
-  ui.appendChild(count);
-  function positionControls(g) {
-    const {width,rx,ry,em,compact,by}=g;
-    const left=rx-width/2, right=rx+width/2;
-    const size=Math.max(10,Math.min(16,em*.8,width/27));
-    const y=compact ? by : ry-Math.max(17,em*1.25);
-    const unit=compact ? Math.max(14,Math.min((width/2-em*4.8-2)/4,em*1.75)) : size*2.15;
-    const h=Math.min(2*(ry-y)-2,Math.max(30,size*2.3));
-    for (const el of [creditButton,back,forward,pause,count]) {
-      el.style.fontSize=(el===count || el===creditButton ? size : Math.max(13,size*1.1))+'px';
-    }
-    place(pause,compact ? left+unit*.5 : right-unit*4.8,y,unit,h);
-    place(creditButton,left+(compact ? unit*2.28 : size*2.5),y,compact ? unit*2.55 : size*5,h);
-    place(back,right-unit*3.5,y,unit,h);
-    place(forward,right-unit*.5,y,unit,h);
-    place(count,right-unit*2,y,unit*2,h);
-    count.style.lineHeight=h+'px';
-  }
-  function updateSlide() {
-    const work=items[index], files=work.images;
-    const gallery=files?.length>1;
-    creditButton.hidden=!work.credits;
-    back.hidden=forward.hidden=count.hidden=pause.hidden=!gallery;
-    poster=posterFor(files?.[slide]);
-    if (!gallery) return;
-    count.textContent=(slide+1)+'/'+files.length;
-    pause.querySelector('path').setAttribute('d',paused ? playPath : pausePath);
-    pause.setAttribute('aria-label',paused ? 'Resume slideshow' : 'Pause slideshow');
-    if (!work.href) {
-      link.href=media+files[slide];
-      link.setAttribute('aria-label','Open '+work.name+' image '+(slide+1)+' in a new tab');
-    }
-    posterFor(files[(slide+1)%files.length]);
-  }
-  function changeSlide(delta,manual=false) {
-    const files=items[index].images;
-    if (!(files?.length>1)) return;
-    if (manual) paused=true;
-    oldPoster=poster;
-    slide=mod(slide+delta,files.length);
-    slideChanged=clock();
-    nextAt=slideChanged+3;
-    updateSlide();
-  }
-  motion.addEventListener('change',()=>{
-    if (motion.matches && active) { paused=true; updateSlide(); }
-  });
-
-
-  function stopEmbed() {
-    if (!player) return;
-    player.remove();
-    player=null;
-    link.hidden=false;
-    stamp='';
-  }
-  function closeEmbed() {
-    stopEmbed();
-    link.focus({preventScroll:true});
-  }
-  function positionEmbed(g) {
-    const {rx,ry,width,height,compact,by,em}=g;
-    place(player,rx,ry+height/2,width,height);
-    if (items[index].website) {
-      // Render the desktop layout at a stable virtual size, then fit the whole viewport.
-      const frame=player.querySelector('iframe');
-      frame.style.transform='scale('+(width/1440)+')';
-    }
-    const bar=player.firstElementChild;
-    bar.style.bottom=(height+(compact ? ry-by : Math.max(17,em*1.25)))+'px';
-    bar.style.fontSize=Math.max(11,Math.min(16,em*.82,width/26))+'px';
-  }
-  link.addEventListener('click',e=>{
-    const work=items[index];
-    if (!active || !(work.website || (canEmbed && work.videoId && !work.external)) || player ||
-        e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button>0) return;
-    e.preventDefault();
-    player=document.createElement('div');
-    player.style.cssText='position:absolute;pointer-events:auto;background:#000';
-    const bar=document.createElement('div');
-    bar.style.cssText='position:absolute;left:0;right:0;transform:translateY(50%);display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);pointer-events:none';
-    const external=document.createElement('a');
-    external.href=work.href;
-    external.target='_blank';
-    external.rel='noopener noreferrer';
-    external.textContent=work.website ? work.name+' ↗' : 'YouTube ↗';
-    external.style.cssText='pointer-events:auto;color:#ddd;text-decoration:none;padding:8px 0';
-    const close=document.createElement('button');
-    close.type='button';
-    close.textContent='[ × ]';
-    close.setAttribute('aria-label',work.website ? 'Close website' : 'Close video');
-    close.style.cssText='pointer-events:auto;font:inherit;color:#f0be54;background:none;border:0;padding:8px 0 8px 8px;cursor:pointer';
-    close.addEventListener('click',closeEmbed);
-    bar.append(external,close);
-    const frame=document.createElement('iframe');
-    frame.title=[work.title||work.name,work.tag].filter(Boolean).join(' · ');
-    frame.style.cssText='width:100%;height:100%;display:block;border:0';
-    frame.referrerPolicy='strict-origin-when-cross-origin';
-    player.appendChild(bar);
-    if (work.website) {
-      const viewport=document.createElement('div');
-      viewport.style.cssText='position:absolute;inset:0;overflow:hidden';
-      frame.style.cssText+=';width:1440px;height:810px;transform-origin:top left';
-      frame.sandbox='allow-scripts allow-same-origin';
-      frame.src=work.href;
-      viewport.appendChild(frame);
-      player.appendChild(viewport);
-    } else {
-      frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen; web-share';
-      frame.allowFullscreen=true;
-      frame.src='https://www.youtube-nocookie.com/embed/'+work.videoId+'?autoplay=1&playsinline=1&rel=0';
-      player.appendChild(frame);
-    }
-    link.hidden=true;
-    positionEmbed(geometry);
-    ui.appendChild(player);
-    stamp='';
-    if (!e.detail) close.focus({preventScroll:true});
-  });
-  window.addEventListener('pagehide',stopEmbed);
-  function updateLink() {
-    stopEmbed();
-    const w = items[index];
-    oldPoster=poster;
-    slide=0; slideChanged=-1; paused=motion.matches; nextAt=clock()+3;
-    const label=[w.title||w.name,w.tag].filter(Boolean).join(' · ');
-    link.href=w.href || media+w.images[0];
-    const action=w.videoId && canEmbed && !w.external ? 'Play '+label : w.website ? 'Preview '+label : 'Open '+label+' in a new tab';
-    link.setAttribute('aria-label',action);
-    updateSlide();
-    status.textContent = [label,w.description].filter(Boolean).join(' · ');
+  function updateLink(entering=false) {
+    preview.show(items[index], entering);
     tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===group)));
     rows.forEach((row,i)=>row.setAttribute('aria-pressed',String(i===index)));
     up.hidden = down.hidden = items.length===1;
@@ -420,7 +133,7 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
     refresh(now,true);
   }
   window.addEventListener('wheel',e=>{
-    if (!active || credits.open || e.ctrlKey || e.metaKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)) return;
+    if (!active || preview.showingCredits || e.ctrlKey || e.metaKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)) return;
     e.preventDefault();
     const now = clock();
     const dy = e.deltaY * (e.deltaMode===1 ? 18 : e.deltaMode===2 ? 400 : 1);
@@ -435,9 +148,9 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
     link.focus({preventScroll:true});
   }
   window.addEventListener('keydown',e=>{
-    if (!active || credits.open || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!active || preview.showingCredits || e.ctrlKey || e.altKey || e.metaKey) return;
     const key=e.key;
-    if (key==='Escape' && player) closeEmbed();
+    if (key==='Escape' && preview.playing) preview.closeEmbed();
     else if (key==='ArrowDown' || key==='ArrowUp') {
       select(key==='ArrowDown' ? 1 : -1);
       if (ui.contains(document.activeElement)) focusSelection();
@@ -445,19 +158,19 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
     else if (key==='ArrowLeft' || key==='ArrowRight') {
       filter(mod(group+(key==='ArrowLeft'?-1:1),filters.length));
       if (ui.contains(document.activeElement)) focusSelection();
-    } else if (key==='Enter' && !player && !ui.contains(document.activeElement)) link.click();
+    } else if (key==='Enter' && !preview.playing && !ui.contains(document.activeElement)) link.click();
     else return;
     e.preventDefault();
   });
   // A gesture through any part of the archive rolls the list. A tap stays a click.
   window.addEventListener('pointerdown',e=>{
     swiped=false;
-    if (!active || credits.open || !geometry || !e.isPrimary || e.pointerType!=='touch') return;
+    if (!active || preview.showingCredits || !geometry || !e.isPrimary || e.pointerType!=='touch') return;
     const y=e.clientY-cv.getBoundingClientRect().top;
     if (y>geometry.top && y<geometry.bottom) finger={id:e.pointerId, y};
   },true);
   window.addEventListener('pointermove',e=>{
-    if (!active || credits.open || !finger || finger.id!==e.pointerId) return;
+    if (!active || preview.showingCredits || !finger || finger.id!==e.pointerId) return;
     const y=e.clientY-cv.getBoundingClientRect().top;
     const d=finger.y-y;
     if (Math.abs(d)>Math.max(30,geometry.step*.86)) {
@@ -471,11 +184,14 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
     }
   },true);
 
+  // Do not write DOM geometry for every frame of a stationary wheel.
+  const boxes = new WeakMap();
   function place(el,x,y,w,h) {
-    const area=[x-w/2,y-h/2,w,h].map(v=>Math.round(v*10)/10);
-    if (el.dataset.area===area.join()) return;
-    el.dataset.area=area.join();
-    const [left,top,width,height]=area;
+    const left=Math.round((x-w/2)*10)/10, top=Math.round((y-h/2)*10)/10;
+    const width=Math.round(w*10)/10, height=Math.round(h*10)/10;
+    const box=boxes.get(el);
+    if (box && box.left===left && box.top===top && box.width===width && box.height===height) return;
+    boxes.set(el,{left,top,width,height});
     Object.assign(el.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
   }
   function layout(W,H,fs,top,bottom) {
@@ -484,8 +200,8 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
     const em=Math.min(Math.max(fs*NAV_SCALE,compact?15:13),W/(compact?22:42),span/(compact?31:14));
     const spread=Math.min(W*.88,em*61);
     const wide=Math.min(spread*.541,span*1.15);
-    const width=Math.max(player && !items[index].website ? 200 : 0,compact ? Math.min(W*.89,span*.68,em*33) : wide);
-    const height=Math.max(player && !items[index].website ? 200 : 0,width*9/16);
+    const width=Math.max(preview.playing && !items[index].website ? 200 : 0,compact ? Math.min(W*.89,span*.68,em*33) : wide);
+    const height=Math.max(preview.playing && !items[index].website ? 200 : 0,width*9/16);
     const lx=compact ? W/2 : (W-spread)/2+spread*.195;
     const rx=compact ? W/2 : (W+spread)/2-width/2;
     const step=compact ? Math.min(em*2.38,(span-height-em*9.1)/6.34) : Math.min(em*2.52,span/10.8);
@@ -755,6 +471,7 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
     const {rx,ry,width,height,em}=g;
     const hot=lit(link);
     if (hot!==cornerHot) { cornerAt=time; cornerHot=hot; }
+    const { poster, oldPoster, slideChanged, canEmbed } = preview;
     const swapping=slideChanged>=0;
     const duration=swapping ? .28 : categoryTransition ? .58 : .16;
     const progress=motion.matches ? 1 : clamp((time-(swapping ? slideChanged : changed))/duration,0,1);
@@ -791,7 +508,7 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
       if (work.website) ctx.fillText('[ Live ]',rx+width/2-size*3.25,ry+height-size*1.3);
       ctx.restore();
     }
-    if (progress===1 && (previous.length || oldPoster)) { previous=[]; oldPoster=null; }
+    if (progress===1 && (previous.length || oldPoster)) { previous=[]; preview.finishTransition(); }
     // Each L breaks briefly into cells, then locks into its new position.
     const swing=motion.matches ? 1 : ease(clamp((time-cornerAt)/.24,0,1));
     const t=hot ? swing : 1-swing;
@@ -867,8 +584,7 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
     time=now;
     if (!visible) {
       if (active) {
-        if (credits.open) credits.close();
-        stopEmbed();
+        preview.hide();
         active=false; exitAt=now; ui.hidden=true; cv.style.touchAction='';
         cornerHot=false; cornerAt=-10;
         hovered=focused=finger=null; offset=0; scroll=0; swiped=false;
@@ -878,18 +594,15 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
       active=true; ui.hidden=false; cv.style.touchAction='pinch-zoom';
       slideFrom=lastSlide=group; slideAt=-1; lastSample=now; trail.fill(-1);
       categoryTransition=true;
-      started=changed=last=now; previous=[]; updateLink(); oldPoster=null;
+      started=changed=last=now; previous=[]; updateLink(true);
     }
     const id=W+'/'+H+'/'+fs+'/'+top+'/'+bottom;
     if (stamp!==id) {
       stamp=id; geometry=layout(W,H,fs,top,bottom);
-      positionControls(geometry);
-      if (player) positionEmbed(geometry);
+      preview.layout(geometry);
       current=previous=[]; still=null; cache.clear();
     }
-    if (active && !paused && !credits.open && !document.hidden && now>=nextAt && items[index].images?.length>1) {
-      changeSlide(1);
-    }
+    if (active) preview.update(now);
     const dt=Math.max(0,now-last); last=now;
     offset*=Math.exp(-dt*15);
     if (Math.abs(offset)<.002) offset=0;
@@ -898,7 +611,7 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
     ctx.globalAlpha=motion.matches ? 1 : ease(clamp(active ? (now-started)/.29 : 1-(now-exitAt)/.27,0,1));
     wheel(geometry);
     ctx.save();
-    if (!player) artwork(geometry,items[index]);
+    if (!preview.playing) artwork(geometry,items[index]);
     ctx.restore();
     caption(geometry,items[index]);
     ctx.restore();
