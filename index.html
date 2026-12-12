@@ -27,18 +27,20 @@
   /* everything is drawn on the canvas; this text is for screen readers and search */
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>
-<script defer src="js/home/lettering.js"></script>
-<script defer src="js/home/rain.js"></script>
-<script defer src="js/home/koi.js"></script>
-<script defer src="js/home/tree-model.js"></script>
-<script defer src="js/home/tree.js"></script>
-<script defer src="js/music.js"></script>
-<script defer src="js/navigation.js"></script>
-<script defer src="js/projects/data.js"></script>
-<script defer src="js/projects/art.js"></script>
-<script defer src="js/projects/media.js"></script>
-<script defer src="js/projects/archive.js"></script>
-<script defer src="js/main.js"></script>
+<!-- ?v= makes visitors fetch fresh copies after an update, so old and new files never mix.
+     Whenever any file in js/ changes, set every ?v= below to a new value (e.g. the date). -->
+<script defer src="js/home/lettering.js?v=20261212"></script>
+<script defer src="js/home/rain.js?v=20261212"></script>
+<script defer src="js/home/koi.js?v=20261212"></script>
+<script defer src="js/home/tree-model.js?v=20261212"></script>
+<script defer src="js/home/tree.js?v=20261212"></script>
+<script defer src="js/music.js?v=20261212"></script>
+<script defer src="js/navigation.js?v=20261212"></script>
+<script defer src="js/projects/data.js?v=20261212"></script>
+<script defer src="js/projects/art.js?v=20261212"></script>
+<script defer src="js/projects/media.js?v=20261212"></script>
+<script defer src="js/projects/archive.js?v=20261212"></script>
+<script defer src="js/main.js?v=20261212"></script>
 </head>
 <body>
 <canvas id="c" aria-hidden="true"></canvas>

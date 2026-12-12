@@ -58,7 +58,7 @@ function projectCatalog() {
     youtube('dxG5JwGIcPU','the-last-city/cover','The Last City','The Last City',
       'Miniature Showcase','A look inside the miniature world of the ROKR Parallel World MR01S.'),
     { name:'Pool', group:'Arts', art:'bridge', tag:'Blender · 3D Render',
-      images:['arts/pool/close.png','arts/pool/far.png'], credits:poolCredits,
+      images:['arts/pool/close.jpg','arts/pool/far.jpg'], credits:poolCredits,
       description:'Two views of a tiled indoor pool shared by a few blocky visitors.' }
   ];
 
