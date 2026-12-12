@@ -49,9 +49,10 @@ function createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph,
       'Minecraft Building Timelapse','A small inn, a gentle corner of the world.'),
     youtube('FK41nUk7NS0','ikinuki/part-2','Ikinuki · Part 2','Ikinuki – Part 2',
       'Minecraft Building Timelapse','The little details make the place.'),
-    // This film currently plays on YouTube only. Remove external once embedding works.
+    // YouTube plays this film on the deployed site but rejects loopback previews.
     { ...youtube('5_BCfAecitM','snowridge-mansion/cover','Snowridge Mansion','Snowridge Mansion',
-      'Minecraft Showcase','A nighttime tour of the mansion and its furnished rooms.'), external:true },
+      'Minecraft Showcase','A nighttime tour of the mansion and its furnished rooms.'),
+      external:['localhost','127.0.0.1','[::1]'].includes(location.hostname) },
     youtube('qqtqjeRUORM','mentanico/cover','Mentanico','Mentanico',
       'Minecraft Showcase','A closer look at the waterside buildings of Mentanico.'),
     youtube('C2_VapZrCgc','fido-ads/cover','Fido Ads','Fido Ads',
