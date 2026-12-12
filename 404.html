@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>404 · Yu-Chia Chang</title>
+<!-- 找不到頁面時：網址有大寫就換成全小寫再試一次（例如 /Studio/Voltline → /studio/voltline）。已經是小寫還找不到，就顯示 404 -->
+<script>
+  (function () {
+    var p = location.pathname, l = p.toLowerCase();
+    if (l !== p) location.replace(l + location.search + location.hash);
+  })();
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #191919; }
+  body { display: flex; align-items: center; justify-content: center; color: #c8c8c8;
+         font: 14px ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, "Courier New", monospace; }
+  a { color: #ececec; }
+</style>
+</head>
+<body>
+<p>404 · <a href="/">ibcyc.com</a></p>
+</body>
+</html>
