@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII 工作站</title>
+<meta name="claude:search" content="A personal ASCII factory for tasks and study: each task is an upright text battery that rides conveyor belts you build by linking axles, plugs into a three-slot charger, and fills one bar per tenth of its subtasks completed. Subtasks carry zero to three red exclamation marks for priority, tasks can have deadlines and their own auto-dispatch switch, and a smart mode dispatches faster as a deadline nears. Full batteries that fall into the void land in a completed list. Dark monospace grid with character rain, garbled-text transitions and toasts, plus a quiet generated ambient soundtrack and soft low sound effects.">
+<style>
+:root{color-scheme:dark;--bg:#191919;--mono:ui-monospace,"Cascadia Mono",Consolas,"SF Mono",Menlo,"Courier New",monospace;--fg:#c8c8c8;--dim:#969696;--hi:#ececec;--gold:#f0be54;--blue:#5cb8ff;--yel:#d6cd60;--grn:#6fbf5e;--red:#e0675c;--line:#4a4a4a;--halo:0 0 2px #191919,0 0 2px #191919,0 0 4px #191919,0 0 6px #191919}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg)}
+body{font:13px/1.5 var(--mono);text-shadow:var(--halo)}
+#cv{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none}
+#app{position:relative;z-index:1;height:100vh;height:100dvh;padding:8px 12px}
+button{font:inherit;color:inherit;background:none;border:0;padding:4px 2px;min-height:34px;cursor:pointer;text-shadow:inherit;white-space:nowrap}
+.br::before{content:"[ ";color:var(--dim)}.br::after{content:" ]";color:var(--dim)}
+button:hover,button:focus-visible{color:var(--hi)}
+:focus-visible{outline:1px dashed var(--gold);outline-offset:2px}
+.on,.on::before,.on::after{color:var(--gold)!important}
+.dim{color:var(--dim)}.sm{font-size:12px}
+.frame{--c:#5a5a5a;background-image:linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c));background-size:10px 1px,1px 10px,10px 1px,1px 10px,10px 1px,1px 10px,10px 1px,1px 10px;background-position:0 0,0 0,100% 0,100% 0,0 100%,0 100%,100% 100%,100% 100%;background-repeat:no-repeat}
+.ask{--c:var(--gold)}
+
+/* 左邊中間：零件 */
+#bar{position:fixed;z-index:3;left:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.tool{cursor:grab;touch-action:none}
+
+/* 左上：通知 */
+#toasts{position:fixed;z-index:5;left:12px;top:10px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none;max-width:min(460px,calc(100vw - 24px))}
+.toast{background-color:var(--bg);padding:6px 12px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--hi);pointer-events:auto;cursor:default}
+.toast.warn{color:var(--yel);--c:var(--yel)}.toast.ok{--c:#8a8a8a}.toast.help{color:var(--fg);font-size:12px}
+
+/* 左下：選單，往上展開 */
+#menu{position:fixed;z-index:6;left:12px;bottom:8px}
+#menuBtn{font-size:16px;min-width:34px}
+#menuList{position:absolute;left:0;bottom:100%;margin-bottom:4px;display:flex;flex-direction:column;align-items:flex-start;background-color:var(--bg);padding:4px 10px}
+#menuList[hidden]{display:none}
+.arow{display:flex;align-items:center;gap:.6ch;white-space:nowrap}
+.vol{cursor:pointer;user-select:none;letter-spacing:-.04em;font-size:12px;color:#444;padding:4px 0;touch-action:none}
+.vol b{font-weight:400;color:var(--hi)}.vol em{font-style:normal;color:var(--dim);margin-left:.8ch;display:inline-block;width:3ch;text-align:right}
+.vol:focus-visible{outline:1px solid var(--gold);outline-offset:2px}
+.vol.off b{color:var(--dim)}
+.mob{display:none}
+#ctx{position:fixed;z-index:8;background-color:var(--bg);padding:2px 10px;display:flex;flex-direction:column;align-items:flex-start}
+#ctx[hidden]{display:none}
+
+#main{display:grid;grid-template-columns:minmax(0,1fr) clamp(400px,30vw,460px);gap:14px;height:100%;min-height:0}
+#main:has(#whList.multi){grid-template-columns:minmax(0,1fr) clamp(430px,32vw,490px)}
+body.whc #main{grid-template-columns:minmax(0,1fr) 5ch}
+#wh{position:relative}
+#txtEd{position:fixed;z-index:5;margin:0;padding:0;border:0;outline:1px dashed var(--gold);outline-offset:3px;background:var(--bg);color:var(--hi);caret-color:var(--gold);resize:none;overflow:hidden;white-space:pre;font-size:13px}
+#txtEd::placeholder{color:#555}
+body.whc #wh{padding:10px 0;overflow:hidden}
+body.whc #wh>:not(.tabs),body.whc #wh .tabs>:not(#whFold){display:none}
+body.whc #wh .tabs{display:block}
+body.whc #whFold{width:100%;writing-mode:vertical-rl;padding:6px 0;line-height:1;letter-spacing:.2em}
+body.whc #whFold::before,body.whc #whFold::after{content:none}
+#left{min-height:0}
+#stage{position:relative;height:100%;min-height:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
+#cui{position:absolute;inset:0;pointer-events:none}
+.card{position:absolute;left:0;top:0;pointer-events:auto;background-color:var(--bg);padding:6px 10px;white-space:nowrap;max-width:calc(100vw - 24px)}
+.card .ln{display:flex;align-items:center;gap:0 8px}
+.card .ln b{font-weight:400;color:var(--hi)}
+.card .cn{display:inline-block;max-width:26ch;overflow:hidden;white-space:nowrap;vertical-align:bottom}.card .cn.mq{width:26ch}
+.tc-hi{color:var(--hi)}.tc-rain{color:var(--dim)}.tc-blue{color:var(--blue)}.tc-green{color:var(--grn)}.tc-yellow{color:var(--yel)}.tc-orange{color:#f28c40}.tc-red{color:var(--red)}
+.tc-hi.on{color:var(--hi)!important}.tc-rain.on{color:var(--dim)!important}.tc-blue.on{color:var(--blue)!important}.tc-green.on{color:var(--grn)!important}.tc-yellow.on{color:var(--yel)!important}.tc-orange.on{color:#f28c40!important}.tc-red.on{color:var(--red)!important}
+.card .go,.card .go::before,.card .go::after{color:var(--grn)}
+.no,.no::before,.no::after{color:var(--red)!important}
+.card .gd,.card .gd::before,.card .gd::after{color:var(--gold)}
+#insp .go,#insp .go::before,#insp .go::after{color:var(--grn)}
+#insp .gd,#insp .gd::before,#insp .gd::after{color:var(--gold)}
+
+/* 中上：零件設定 */
+#insp{position:fixed;z-index:6;left:50%;top:var(--insp-top,24px);transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 10px;background-color:var(--bg);padding:2px 12px;max-width:calc(100vw - 16px);user-select:none}
+#insp[hidden]{display:none}
+#insp .desc{color:var(--fg);margin-right:4px}
+
+/* 任務列表底下：新增任務 */
+#cmd{display:flex;align-items:center;gap:0;margin:6px 0 0;min-height:34px}
+#cmd[hidden]{display:none}
+#cmd .pr{width:3ch;text-align:center;color:var(--gold);font-size:15px;cursor:text}
+#cmdIn{width:24px;font-size:15px;padding:6px 2px;border-bottom:1px solid #4a4a4a}
+#cmdIn:focus{outline:none;border-bottom-color:var(--gold)}
+
+input,select,textarea{font:16px/1.4 var(--mono);color:var(--hi);background:transparent;border:0;border-radius:0;padding:6px 2px;text-shadow:var(--halo)}
+aside{overflow:auto;min-height:0;padding:10px 12px}
+.tabs{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
+.tabs .sp{flex:1}
+ul{list-style:none;margin:0;padding:0}
+.task{margin:2px 0}
+.trow,.srow,.addsub,.opts{display:grid;grid-template-columns:3ch 13ch minmax(6ch,1fr) 3.5ch 5.5ch 7ch;align-items:center;gap:0 6px}
+.srow,.addsub{grid-template-columns:3ch 3ch minmax(6ch,1fr) 3.5ch 5.5ch 7ch}
+#whList.multi .trow{grid-template-columns:3ch 13ch minmax(6ch,1fr) 3.5ch 5.5ch 11ch}
+#whList.multi .srow,#whList.multi .addsub{grid-template-columns:3ch 3ch minmax(6ch,1fr) 3.5ch 5.5ch 11ch}
+.act{display:flex;align-items:center;justify-content:flex-end;gap:.6ch;white-space:nowrap}
+.oc{color:var(--dim);font-size:12px;padding:0 2px}.oc:hover,.oc:focus-visible{color:var(--gold)}
+.opts{grid-template-columns:3ch auto auto minmax(0,1fr) auto;justify-items:start}
+.lead{white-space:pre;text-align:center}
+.bat{letter-spacing:-.04em;font-size:12px;white-space:nowrap;overflow:hidden}
+.trow .bat{padding-left:1.2ch}
+.bat.slot>span{color:var(--gold)}.bat.slot b.chg{color:var(--blue)}
+.bat i{font-style:normal;color:#444}.bat b{font-weight:400;color:var(--hi)}.bat.full b,.bat.full span{color:var(--grn)}
+.ttl,.stl{text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--hi)}
+.ttl.del,.stl.del{color:var(--red)}
+.ttl.mq,.stl.mq{text-overflow:clip}
+.task.sel .ttl{color:var(--gold)}
+.bang{color:var(--red);letter-spacing:.05em}
+.bang.none{color:#4a4a4a}
+span.bang.none{visibility:hidden}
+button.bang{min-width:0;text-align:start}
+.due{font-size:12px;color:var(--dim);white-space:nowrap}.due.soon{color:var(--yel)}.due.late{color:var(--red)}
+.pri{font-size:12px;color:var(--dim)}
+.loc{font-size:12px;color:var(--blue);white-space:nowrap;padding:0 2px}.loc::before{content:"[ ";visibility:hidden}
+.x{min-width:28px;color:var(--dim)}
+.subs{padding:0 0 8px}
+.stl{color:var(--fg)}
+.srow.done .stl{color:var(--dim);text-decoration:line-through}
+.ck{min-width:0;white-space:pre}
+.addsub input{grid-column:3 / -1;font-size:14px;border-bottom:1px solid var(--line)}
+.addsub input::placeholder{color:#6a6a6a}
+.duein{font-size:13px;color:var(--fg);border-bottom:1px solid var(--line);padding:4px 2px;color-scheme:dark}
+.empty{color:var(--dim);padding:8px 0}
+.panel{position:fixed;z-index:7;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;background-color:var(--bg);padding:14px 16px}
+.panel .row{display:flex;flex-wrap:wrap;gap:0 12px}
+#dpText{width:100%;min-height:260px;font-size:12px;color:var(--fg);border:1px solid var(--line);margin:0 0 6px;resize:vertical}
+/* 視窗窄（小筆電、分割半個螢幕）：任務面板改成蓋在場景右邊的抽屜，場景用滿整個寬度 */
+@media(max-width:1100px){
+  #main,#main:has(#whList.multi),body.whc #main{grid-template-columns:minmax(0,1fr)}
+  #wh{position:fixed;z-index:4;top:8px;right:12px;bottom:8px;width:min(440px,calc(100vw - 24px));background-color:var(--bg)}
+  body.whc #wh{bottom:auto;width:5ch}
+}
+/* 視窗矮：工具列和按鈕縮一點，才不會跟左上的通知、左下的選單撞在一起 */
+@media(max-height:640px){
+  #bar button{min-height:26px;padding:1px 2px}
+  #menuList button{min-height:28px}
+}
+}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+body:not(.ready) .later{visibility:hidden}
+</style>
+</head>
+<body>
+<canvas id="cv" aria-hidden="true"></canvas>
+<div id="app">
+  <main id="main">
+    <section id="left" aria-label="場景">
+      <div id="stage" tabindex="0" aria-label="場景：拖曳零件與物件，Shift 加點兩個轉軸連成輸送帶，滑鼠中鍵或滾輪平移">
+        <div id="cui"></div>
+        <div id="insp" class="frame later" aria-live="polite" hidden></div>
+        <textarea id="txtEd" aria-label="文字零件內容" spellcheck="false" placeholder="打字…" hidden></textarea>
+      </div>
+    </section>
+    <aside id="wh" class="frame later" aria-label="倉庫">
+      <div class="tabs">
+        <button class="br on" type="button" data-tab="tasks">任務</button>
+        <button class="br" type="button" data-tab="ach">完成</button>
+        <span class="sp"></span>
+        <button class="br sm" type="button" id="smartBtn" aria-pressed="false">智能模式</button>
+        <button class="br sm" type="button" id="whFold" aria-expanded="true" aria-controls="whList" title="收合任務面板（\）">»</button>
+      </div>
+      <ul id="whList"></ul>
+      <form id="cmd" autocomplete="off">
+        <label class="pr" for="cmdIn">&gt;</label>
+        <input id="cmdIn" type="text" maxlength="300" aria-label="新增任務" enterkeyhint="done" spellcheck="false">
+      </form>
+    </aside>
+  </main>
+</div>
+
+<nav id="bar" class="later" aria-label="零件">
+  <button class="tool br" type="button" data-type="axle">轉軸</button>
+  <button class="tool br" type="button" data-type="motor">馬達</button>
+  <button class="tool br" type="button" data-type="outlet">派發點</button>
+  <button class="tool br" type="button" data-type="charger">充電座</button>
+  <button class="tool br" type="button" data-type="portal">傳送門</button>
+  <button class="tool br" type="button" data-type="clock">時鐘</button>
+  <button class="tool br" type="button" data-type="lift">升降機</button>
+  <button class="tool br" type="button" data-type="box">暫存箱</button>
+  <button class="tool br" type="button" data-type="boost">加速器</button>
+  <button class="tool br" type="button" data-type="catapult">彈射器</button>
+  <button class="tool br" type="button" data-type="gen">生成器</button>
+  <button class="tool br" type="button" data-type="rocket">火箭炮</button>
+  <button class="tool br" type="button" data-type="button">按鈕</button>
+  <button class="tool br" type="button" data-type="monitor">監測器</button>
+  <button class="tool br" type="button" data-type="fx">效果</button>
+  <button class="tool br" type="button" data-type="text">文字</button>
+  <button class="tool br" type="button" data-type="rock">石頭</button>
+</nav>
+
+<div id="toasts" aria-hidden="true"></div>
+
+<div id="menu" class="later">
+  <div id="menuList" class="frame" hidden>
+    <div class="arow"><button class="br" type="button" id="musicBtn" aria-pressed="true">音樂</button><span class="vol" id="musicVol" data-k="musicVol" role="slider" tabindex="0" aria-label="音樂音量" aria-valuemin="0" aria-valuemax="100"></span></div>
+    <div class="arow"><button class="br" type="button" id="sfxBtn" aria-pressed="true">音效</button><span class="vol" id="sfxVol" data-k="sfxVol" role="slider" tabindex="0" aria-label="音效音量" aria-valuemin="0" aria-valuemax="100"></span></div>
+    <button class="br" type="button" id="dataBtn">資料</button>
+  </div>
+  <button type="button" id="menuBtn" aria-expanded="false" aria-controls="menuList" aria-label="選單">≡</button>
+</div>
+
+<div id="ctx" class="frame" role="menu" hidden>
+  <button class="br" type="button" role="menuitem" data-c="center">置中</button>
+</div>
+
+<div id="dataPanel" class="panel frame" role="dialog" aria-modal="true" aria-label="場景資料" hidden>
+  <label class="sr" for="dpText">JSON</label>
+  <textarea id="dpText" spellcheck="false"></textarea>
+  <div class="row">
+    <button class="br" type="button" data-dp="copy">複製</button>
+    <button class="br" type="button" data-dp="dl">下載 .json</button>
+    <button class="br" type="button" data-dp="file">從檔案匯入</button>
+    <button class="br" type="button" data-dp="apply">套用</button>
+    <button class="br" type="button" data-dp="reset">重設</button>
+    <button class="br" type="button" data-close>關閉</button>
+  </div>
+  <input type="file" id="dpFile" accept=".json,application/json" hidden>
+  <p id="dpMsg" class="dim" aria-live="polite"></p>
+</div>
+
+<div id="sr" class="sr" aria-live="polite"></div>
+
+<script defer src="js/core.js?v=49"></script>
+<script defer src="js/store.js?v=49"></script>
+<script defer src="js/sim.js?v=49"></script>
+<script defer src="js/audio.js?v=49"></script>
+<script defer src="js/sfx.js?v=49"></script>
+<script defer src="js/undo.js?v=49"></script>
+<script defer src="js/clockface.js?v=49"></script>
+<script defer src="js/marquee.js?v=49"></script>
+<script defer src="js/app.js?v=49"></script>
+</body>
+</html>
