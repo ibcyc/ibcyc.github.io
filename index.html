@@ -32,6 +32,8 @@
 <canvas id="c" aria-hidden="true"></canvas>
 <h1 class="sr">Yu-Chia Chang</h1>
 <p class="sr">I code, create, and occasionally make things look cool.</p>
+<script src='project-art.js'></script>
+<script src='projects.js'></script>
 <script>
 (() => {
   // ── pixel lettering: one glyph pixel per character cell ──
@@ -2174,6 +2176,8 @@
 
   // back to front: koi, rain, tree, sapling, then the name, intro and [ + ] on top
   // (each foreground glyph clears its own cell first, so what is behind never shows through it)
+  const drawProjects = createProjects({ cv, ctx, MONO, NAV_SCALE, T_GOLD, T_GREEN, col, glyph, garbChar, hash01, clamp, ease, art: projectArt });
+
   function draw(now) {
     ctx.fillStyle = BGC;
     ctx.fillRect(0, 0, W, H);
@@ -2289,6 +2293,7 @@
       }
     }
 
+    drawProjects(now, route === 'projects' && pageP === 1 && now >= pg.readyAt, W, H, fs, pgTopY() + 1.65 * fs * NAV_SCALE, footY() - 1.55 * fs * NAV_SCALE);
     drawMusic(now);
     drawContact(now);
     drawPages(now);
