@@ -126,7 +126,7 @@
       // 加速模塊：貼在馬達正下方，或升降機下面那條輸送帶的正下方（lift 記住是哪台）；mul 倍率
       if (p.type === 'boost') { q.mul = BOOST_MUL.includes(p.mul) ? p.mul : 2; if (str(p.lift)) q.lift = p.lift; else if (str(p.gen)) q.gen = p.gen; else if (str(p.claw)) q.claw = p.claw; }
       // 生成器：x 是最左欄、y 是最上列（11×3）；make 是生成的東西（目前只有石頭）、off 是停止中
-      if (p.type === 'gen') { q.make = p.make === 'fe' ? 'fe' : 'rock'; if (p.off) q.off = true; }
+      if (p.type === 'gen') { q.make = ['fe', 'fb'].includes(p.make) ? p.make : 'rock'; if (p.off) q.off = true; if (p.rxm === 'flip') q.rxm = 'flip'; }
       // 火箭炮：mode pos 轟炸 (tx, ty)、dir 往 ang 方向直射（畫面上的角度，y 往下）
       if (p.type === 'rocket') { q.mode = p.mode === 'pos' ? 'pos' : 'dir'; q.ang = num(p.ang, -Math.PI, Math.PI, -Math.PI / 3); q.tx = int(p.tx, 0, cols - 1, Math.min(cols - 1, q.x + 24)); q.ty = int(p.ty, 0, rows - 1, Math.max(0, q.y - 8)); }
       // 按鈕：host 是放進去的火箭炮或效果
@@ -224,7 +224,7 @@
     for (const p of parts) if (p.type === 'boost' && p.gen && !parts.some(q => q.type === 'gen' && q.id === p.gen)) delete p.gen;
     for (const p of parts) if (p.type === 'boost' && p.claw && !parts.some(q => q.type === 'claw' && q.id === p.claw)) delete p.claw;
     for (const p of parts) if (p.type === 'pad' && p.belt && !parts.some(q => q.type === 'belt' && q.id === p.belt)) delete p.belt;
-    for (const p of parts) if (p.type === 'button' && p.host && !parts.some(q => q.id === p.host && (q.type === 'rocket' || q.type === 'fx'))) delete p.host;
+    for (const p of parts) if (p.type === 'button' && p.host && !parts.some(q => q.id === p.host && (q.type === 'rocket' || q.type === 'fx' || q.type === 'gen'))) delete p.host;
     for (const p of parts) if (p.type === 'monitor' && p.link && !parts.some(q => q.id === p.link && ['charger', 'box', 'clock', 'filt', 'outlet', 'stand', 'claw', 'pad', 'beacon', 'comb', 'frame'].includes(q.type))) p.link = null;
     for (const p of parts) if (p.type === 'monitor' && p.det && !parts.some(q => q.id === p.det && q.type === 'det')) delete p.det;
     for (const p of parts) if (p.type === 'filt' && p.box && !parts.some(q => q.id === p.box && q.type === 'box')) delete p.box;
@@ -297,6 +297,11 @@
         smart: !!st.smart, music: st.music !== false, sfx: st.sfx !== false, musicVol: num(st.musicVol, 0, 1, 0.6), sfxVol: num(st.sfxVol, 0, 1, 0.7), whFold: st.whFold === true, dispatchEvery: num(st.dispatchEvery, 5, 86400, 600), maxInFlight: int(st.maxInFlight, 1, 10, 2)
       },
       activeStation: null, stations: [], tasks: sanitizeTasks(o.tasks), log: [],
+      // 掉出場外的脈波方塊（暫放在「完成」最上面）
+      lost: (Array.isArray(o.lost) ? o.lost : []).filter(c => c && typeof c === 'object' && str(c.id)).slice(0, 200).map(c => {
+        const q = c.cube || {}, titles = (Array.isArray(q.titles) ? q.titles : []).filter(x => str(x)).slice(0, 5).map(x => x.slice(0, 80));
+        return { id: c.id.slice(0, 24), cube: { ms: num(q.ms, 0, 1e13, 0), n: int(q.n, 0, 5, titles.length), titles, ...(q.used ? { used: true } : {}) }, ...(Number.isFinite(c.pow) && c.pow < 1 ? { pow: num(c.pow, 0, 1, 1) } : {}), at: str(c.at) ? c.at.slice(0, 40) : '' };
+      }),
       // 成就統計：各自可以重置，since 是上次重置的時間
       stats: (sv => ({ pulses: int(sv.pulses, 0, 1e9, 0), taskMs: num(sv.taskMs, 0, 1e15, 0), runMs: num(sv.runMs, 0, 1e15, 0), cubes: int(sv.cubes, 0, 1e9, 0),
         since: Object.fromEntries(['pulses', 'taskMs', 'runMs', 'cubes'].filter(k => sv.since && str(sv.since[k])).map(k => [k, sv.since[k].slice(0, 40)])) }))(o.stats && typeof o.stats === 'object' ? o.stats : {})

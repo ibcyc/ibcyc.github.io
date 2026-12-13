@@ -437,7 +437,7 @@
     }
   }
   // 生成器：11×3 的機器，左邊轉輪＋正在做的東西，右邊是放加速模塊的槽；出口跟派發點一樣可以轉
-  const GEN_W = 11, GEN_MS = 2400, GEN_CAP = 120;
+  const GEN_W = 11, GEN_MS = 2400, GEN_CAP = 120, GEN_FB_CAP = 30;
   const genBoost = p => st().parts.find(q => q.type === 'boost' && q.gen === p.id);
   const genEvery = p => { const b = genBoost(p); return GEN_MS / (b ? b.mul : 1); };
   const genBoostPos = g => ({ x: g.x + 7, y: g.y + 1 });
@@ -451,7 +451,8 @@
     const every = genEvery(p), k = on ? Math.min(1, (now - (p._gt || now)) / every) : 0;
     add(x + 2, y + 1, on && !reduced ? '|/-\\'[Math.floor(now / Math.max(40, every / 8)) % 4] : '-', on ? 'blue' : 'rain', 0.9, true);
     // 正在做的石頭：. → : → o，做好的瞬間亂碼一下
-    add(x + 3, y + 1, q < 160 && !reduced ? garbChar(x * 7, now) : k < 0.34 ? '.' : k < 0.67 ? ':' : 'o', q < 160 ? 'yellow' : 'brown', on ? 0.95 : 0.5, true);
+    add(x + 3, y + 1, q < 160 && !reduced ? garbChar(x * 7, now) : k < 0.34 ? '.' : k < 0.67 ? ':' : p.make === 'fb' ? 'n' : 'o', q < 160 ? 'yellow' : p.make === 'fb' ? 'green' : 'brown', on ? 0.95 : 0.5, true);
+    if (!btnIn(p)) add(x + 5, y, '.', 'rain', 0.5);
     if (!genBoost(p)) { add(x + 6, y + 1, '[', 'rain', 0.6, true); add(x + 8, y + 1, ']', 'rain', 0.6, true); }
     const om = p.out === 'left' ? add(x - 1, y + 1, '<', 'hi', 1, true) : p.out === 'right' ? add(x + GEN_W, y + 1, '>', 'hi', 1, true) : add(x + 5, y + 2, 'v', 'hi', 0.95, true);
     om.keep = true;
@@ -461,12 +462,19 @@
     return p.out === 'left' ? { x: p.x - 3, y: p.y + 1.5, vx: -6 } : p.out === 'right' ? { x: p.x + GEN_W + 3, y: p.y + 1.5, vx: 6 } : { x: p.x + 5.5, y: p.y + 3.5, vx: 0 };
   }
   let genSnd = 0;
+  // 收到訊號（按鈕、監測器）：生成一個，或切換開始／停止
+  function genSignal(p, now) {
+    if (p.rxm !== 'flip') { genMake(p, now); return; }
+    if (p.off) delete p.off; else p.off = true;
+    p._gt = now; S.born[p.id] = now; store.dirty(); say(`${pname(p)} ${p.off ? '停止' : '開始'}`);
+  }
   function tickGens(now) {
     const s = st(); let rocks = -1;
     for (const p of s.parts) if (p.type === 'gen') {
       if (p.off) { p._gt = now; continue; }
       if (p._gt == null) p._gt = now;
       if (now - p._gt < genEvery(p)) continue;
+      if (p.make === 'fb') { p._gt = now; genMake(p, now); continue; }
       if (rocks < 0) rocks = s.items.filter(i => i.kind === 'rock').length;
       p._full = rocks >= GEN_CAP; p._gt = now;
       if (p._full) continue;
@@ -475,6 +483,12 @@
   }
   function genMake(p, now) {
     const s = st();
+    if (p.make === 'fb') {   // 假電池：跟工具列的假電池一樣，只是從生成器出來、不會自動選取
+      if (s.items.filter(isFake).length >= GEN_FB_CAP) { p._full = true; return; }
+      p._full = false; const E = genExit(p), it = makeFake(E.x, E.y); it.vx = E.vx; it._tp = 0.2;
+      S.genFx[p.id] = now; if (now - genSnd > 350) { genSnd = now; fire('gen:make', { it, p }); }
+      return;
+    }
     if (s.items.filter(i => i.kind === 'rock').length >= GEN_CAP) { p._full = true; return; }
     const E = genExit(p), it = { id: store.itemId(), kind: 'rock', ...(p.make === 'fe' ? { fe: true } : {}), task: null, sub: null, x: E.x, y: E.y, vx: E.vx, vy: 0, belt: null, s: null, ejected: null, _tp: 0.2 };
     s.items.push(it); S.born[it.id] = now; S.genFx[p.id] = now; store.dirty();
@@ -484,7 +498,7 @@
   const RK_W = 7, FX_W = 5, MON_W = 7, ASP = sim.ASPECT;
   S.rockets = []; S.blasts = []; S.pfx = []; S.shells = []; S.sigs = []; S.btnFx = {}; S.rkFx = {}; S.monFx = {}; S.fxFx = {}; S.aim = null; S.broken = {};
   // 按鈕槽：火箭炮砲座正中間、效果生成器底座正中間
-  const btnSlot = h => (h.type === 'rocket' ? { x: h.x + 3, y: h.y } : h.type === 'fx' ? { x: h.x + 2, y: h.y + 1 } : null);
+  const btnSlot = h => (h.type === 'rocket' ? { x: h.x + 3, y: h.y } : h.type === 'fx' ? { x: h.x + 2, y: h.y + 1 } : h.type === 'gen' ? { x: h.x + 5, y: h.y } : null);
   const hostOf = b => { const h = b.host && sim.byId(st(), b.host); return h && btnSlot(h) ? h : null; };
   const btnIn = h => st().parts.find(q => q.type === 'button' && q.host === h.id);
   const angCh = a => { const d = (((a * 180) / Math.PI) % 180 + 180) % 180; return d < 22.5 || d >= 157.5 ? '-' : d < 67.5 ? '\\' : d < 112.5 ? '|' : '/'; };
@@ -537,8 +551,8 @@
   function pressButton(b) {
     S.btnFx[b.id] = performance.now(); fire('btn:press', { p: b });
     const h = hostOf(b);
-    if (!h) { say('按鈕要放在火箭炮或效果生成器的中間才有作用（右鍵刪除）'); return; }
-    if (h.type === 'rocket') fireRocket(h); else if (h.type === 'fx') triggerFx(h);
+    if (!h) { say('按鈕要放在火箭炮、效果生成器或生成器上面才有作用（右鍵刪除）'); return; }
+    if (h.type === 'rocket') fireRocket(h); else if (h.type === 'fx') triggerFx(h); else if (h.type === 'gen') genSignal(h, performance.now());
   }
   // 瞄準把手：位置模式是那個 X；方向模式是射線上的 @
   function aimHandle(p) {
@@ -795,7 +809,7 @@
   }
   // 收得到訊號的零件；每個零件收到之後 0.5 秒內不會再動（避免接成迴圈一直觸發）
   const RX = ['frame', 'beacon', 'pad', 'claw', 'fx', 'rocket', 'box', 'gen', 'motor', 'clock', 'portal', 'catapult', 'boost', 'lift'];
-  const rxLabel = q => (q.type === 'box' && q.rxm === 'flip' ? '開／關' : RX_L[q.type]);
+  const rxLabel = q => (q.type === 'box' && q.rxm === 'flip' ? '開／關' : q.type === 'gen' && q.rxm === 'flip' ? '開始／停止' : RX_L[q.type]);
   const RX_L = { frame: '退出方塊', beacon: '退出電池', pad: '擋住／放行', claw: '跑一輪', fx: '放煙花／音效', rocket: '發射', box: '放出一個', gen: '生成一個', motor: '開／停', clock: '開始倒數', portal: '開／關', catapult: '開／關', boost: '加速 2 秒', lift: '換方向' };
   const receivers = m => RX.flatMap(t => neighborsOf(m, t));
   const entryOf = q => (q.type === 'portal' && q.color !== 'blue') || (q.type === 'catapult' && q.role === 'T') ? sim.byId(st(), q.pair) || q : q;
@@ -809,7 +823,7 @@
     else if (q.type === 'pad') q.off = !q.off;
     else if (q.type === 'beacon') { if (!beaconEject(q)) return false; }
     else if (q.type === 'frame') { if (!frameEject(q)) return false; }
-    else if (q.type === 'gen') genMake(q, now);
+    else if (q.type === 'gen') genSignal(q, now);
     else if (q.type === 'motor') { if (q.dir) { q._last = q.dir; setDir(q, 0); } else setDir(q, q._last || 1); }
     else if (q.type === 'clock') { if (q.link) return false; q.endAt = Date.now() + q.dur * 1000; q.state = 'run'; fire('clock:start', { p: q }); }
     else if (q.type === 'portal' || q.type === 'catapult') { const e = entryOf(q); e.off = !e.off; say(`${pname(e)} ${e.off ? '關閉' : '打開'}`); }
@@ -899,14 +913,18 @@
 
   /* ---------- 假電池、假能量塊：測試用。假電池收任何假能量塊，在充電座上照插槽順序充（先充滿 1 再換 2） ---------- */
   function addFakeBattery(x, y) {
+    const it = makeFake(x, y); S.sel = { kind: 'item', id: it.id };
+    say(`${store.task(it.task).title}：丟進充電座，再餵假能量塊就會充電`);
+  }
+  function makeFake(x, y) {
     const n = 1 + Math.max(0, ...store.state.tasks.filter(t => t.fake).map(t => parseInt(String(t.title).replace(/^\D+/, ''), 10) || 0));
     const now = new Date().toISOString(), id = 'tkf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     const t = { id, title: `假電池 ${n}`, pri: 0, auto: false, due: null, createdAt: now, done: false, achievedAt: null, spent: 0, fake: true,
       subs: Array.from({ length: 10 }, (_, i) => ({ id: id + 's' + i, title: `能量 ${i + 1}`, pri: 0, done: false, doneAt: null, spent: 0 })) };
     store.state.tasks.push(t);
     const it = { id: store.itemId(), kind: 'battery', task: id, sub: null, x, y, vx: 0, vy: 0, belt: null, s: null, ejected: null };
-    st().items.push(it); S.born[it.id] = performance.now(); S.sel = { kind: 'item', id: it.id }; store.dirty();
-    say(`${t.title}：丟進充電座，再餵假能量塊就會充電`);
+    st().items.push(it); S.born[it.id] = performance.now(); store.dirty();
+    return it;
   }
   function feedFake(c, it) {
     for (let i = 0; i < c.slots.length; i++) {
@@ -1020,11 +1038,37 @@
   function renderStats(ul) {
     const ss = stats();
     for (const [k, label, f] of STAT_K) {
-      const li = mk('li', 'task stat', null, { stat: k }), row = mk('div', 'srow');
+      const li = mk('li', 'task stat', null, { stat: k }), row = mk('div', 'strow');
       const ask = S.statAsk === k && performance.now() - S.statAskT < 3000;
       row.append(mk('span', 'sl', label), mk('span', 'sv', f(ss[k] || 0)), mk('button', 'sr' + (ask ? ' ask' : ''), ask ? '確定重置？' : '重置', { act: 'sreset', k }));
       li.append(row); li.append(mk('div', 'ss', ss.since[k] ? `從 ${ss.since[k].slice(0, 10)} 起` : '從頭開始'));
       ul.append(li);
+    }
+  }
+  // 掉出場外的脈波方塊：暫放在「完成」最上面，按「派送」再從派發點出來
+  const lostCubes = () => store.state.lost || (store.state.lost = []);
+  function loseCube(it) {
+    removeItem(it, false);
+    lostCubes().unshift({ id: it.id, cube: it.cube || { ms: 0, n: 0, titles: [] }, ...(powOf(it) < 1 ? { pow: powOf(it) } : {}), at: new Date().toISOString() });
+    fire('item:void', { it }); say('脈波方塊掉出場外了：暫放在「完成」最上面', 'warn'); store.dirty();
+  }
+  function sendCube(id) {
+    const L = lostCubes(), c = L.find(x => x.id === id); if (!c) return;
+    const os = outlets(), o = os[0];
+    let x, y, vx = 0;
+    if (o) { const E = sim.outletExit(o, false); x = E.x + Math.sign(E.vx) * 4; y = E.y + (E.vx ? 1.5 : 4); vx = E.vx; }
+    else { const g = st().grid, cam = st().camera; x = clamp(Math.round(cam.cx || g.cols / 2), 5, g.cols - 5); y = 4; }
+    const it = { id: store.itemId(), kind: 'cube', task: null, sub: null, x, y, vx, vy: 0, belt: null, s: null, ejected: null, cube: c.cube, ...(c.pow != null ? { pow: c.pow } : {}) };
+    st().items.push(it); store.state.lost = L.filter(x => x !== c);
+    const now = performance.now(); S.born[it.id] = now; if (o) S.pulse = { id: o.id, t: now };
+    fire('item:dispatch', { it, outlet: o }); say(o ? `脈波方塊從派發點 ${o.label} 出發` : '脈波方塊放回場上了', 'ok'); store.dirty();
+  }
+  function renderLost(ul) {
+    for (const c of lostCubes()) {
+      const li = mk('li', 'task lost', null, { cube: c.id }), row = mk('div', 'strow');
+      const pw = c.pow != null ? c.pow : 1;
+      row.append(mk('span', 'cg', pw > 0 ? '[&&&]' : '[...]'), mk('span', 'sl', `脈波方塊 · ${c.cube.n} 個任務${pw < 1 ? ` · 剩 ${Math.round(pw * 100)}%` : ''}`), mk('span', 'sv', durLong(c.cube.ms || 0)), mk('button', 'br sm', '派送', { act: 'cubeout', k: c.id }));
+      li.title = (c.cube.titles || []).join('、'); li.append(row); ul.append(li);
     }
   }
   // 畫文字（中文佔兩格），cx 是中心
@@ -2217,7 +2261,7 @@
   }
   const ev = {
     void(it) {
-      if (it.kind === 'cube') { removeItem(it, false); fire('item:void', { it }); say('脈波方塊掉出場外了', 'warn'); return; }
+      if (it.kind === 'cube') { loseCube(it); return; }
       if (it.kind === 'rock') { removeItem(it, true, true); fire('item:void', { it }); return; }
       const t = store.task(it.task);
       if (it.kind === 'battery' && t && t.fake) { removeItem(it, true, true); fire('item:void', { it }); store.state.tasks = store.state.tasks.filter(x => x !== t); say(`${t.title} 掉出場外`); return; }
@@ -2608,7 +2652,7 @@
     S.born[p.id] = performance.now();
     S.sel = { kind: 'part', id: p.id };
     if (p.type === 'rocket') say('火箭炮：選位置或方向，中間放一個按鈕，按按鈕發射');
-    if (p.type === 'button') { S.sel = null; say(hostOf(p) ? '按鈕：左鍵按一下觸發，右鍵刪除' : '按鈕：拖到火箭炮或效果生成器的中間；左鍵按、右鍵刪除'); }
+    if (p.type === 'button') { S.sel = null; say(hostOf(p) ? '按鈕：左鍵按一下觸發，右鍵刪除' : '按鈕：拖到火箭炮、效果生成器的中間或生成器上面；左鍵按、右鍵刪除'); }
     if (p.type === 'monitor') say(p.det ? `${pname(p)} 接上${pname(sim.byId(s, p.det))}：有東西通過就送訊號` : '監測器：綁定充電座或接到通量偵測模塊上，有事情時送訊號給貼著它的效果、火箭炮');
     if (p.type === 'comb') say('電池組合器：已完成的電池碰到就插進去，湊滿 5 個合成脈波方塊');
     if (p.type === 'frame') say('脈波框架：把脈波方塊放進來，能量用完前會一直發出脈波');
@@ -3038,7 +3082,7 @@
     const s = st(), out = [];
     const under = m => s.parts.find(q => q.type === 'boost' && !q.lift && !q.gen && !q.claw && q.x === m.x && q.y === m.y + 1);
     if (p.type === 'gen') { const b = genBoost(p); if (b) out.push({ q: b, ox: b.x, oy: b.y }); }
-    if (p.type === 'rocket' || p.type === 'fx') { const b = btnIn(p); if (b) out.push({ q: b, ox: b.x, oy: b.y }); }
+    if (p.type === 'rocket' || p.type === 'fx' || p.type === 'gen') { const b = btnIn(p); if (b) out.push({ q: b, ox: b.x, oy: b.y }); }
     if (p.type === 'monitor') for (const t of progOf(p)) out.push({ q: t, ox: t.x, oy: t.y });
     if (p.type === 'det') { const m = detMon(p); if (m) { out.push({ q: m, ox: m.x, oy: m.y }); for (const t of progOf(m)) out.push({ q: t, ox: t.x, oy: t.y }); } }
     if (p.type === 'axle') { const m = sim.partAt(s, 'motor', p.x, p.y + 1); if (m) { out.push({ q: m, ox: m.x, oy: m.y }); const b = under(m); if (b) out.push({ q: b, ox: b.x, oy: b.y }); } }
@@ -3547,8 +3591,8 @@
     if (p.type === 'gen') {
       const b = genBoost(p), sec = genEvery(p) / 1000;
       return {
-        desc: `${pname(p)} · 生成${p.make === 'fe' ? '假能量塊' : '石頭'} · 每 ${sec < 1 ? sec.toFixed(2) : sec.toFixed(1)} 秒一個${b ? `（加速模塊 ${mulText(b.mul)}）` : ''}${p.off ? ' · 停止中' : p._full ? ` · 場上石頭超過 ${GEN_CAP} 顆，先暫停` : ''} · 出口${OUT_T[p.out || 'down']}`,
-        acts: [{ act: 'gmrock', label: '石頭', on: p.make !== 'fe' }, { act: 'gmfe', label: '假能量塊', on: p.make === 'fe' }, p.off ? { act: 'gon', label: '開始', cls: 'go' } : { act: 'goff', label: '停止', on: true }, { act: 'rotout', label: '旋轉（R）' }, del]
+        desc: `${pname(p)} · 生成${p.make === 'fe' ? '假能量塊' : p.make === 'fb' ? '假電池' : '石頭'} · 每 ${sec < 1 ? sec.toFixed(2) : sec.toFixed(1)} 秒一個${b ? `（加速模塊 ${mulText(b.mul)}）` : ''}${p.off ? ' · 停止中' : p._full ? (p.make === 'fb' ? ` · 場上假電池滿 ${GEN_FB_CAP} 顆，先暫停` : ` · 場上石頭超過 ${GEN_CAP} 顆，先暫停`) : ''} · 出口${OUT_T[p.out || 'down']} · ${btnIn(p) ? '按上面的按鈕' : '上面可以放按鈕'}、貼著監測器也會收到訊號`,
+        acts: [{ act: 'gmrock', label: '石頭', on: !p.make || p.make === 'rock' }, { act: 'gmfe', label: '假能量塊', on: p.make === 'fe' }, { act: 'gmfb', label: '假電池', on: p.make === 'fb' }, { act: 'gx:one', label: '生成一個', on: p.rxm !== 'flip' }, { act: 'gx:flip', label: '開始／停止', on: p.rxm === 'flip' }, p.off ? { act: 'gon', label: '開始', cls: 'go' } : { act: 'goff', label: '停止', on: true }, { act: 'rotout', label: '旋轉（R）' }, del]
       };
     }
     if (p.type === 'rocket') {
@@ -3603,7 +3647,7 @@
     [/^dir-?\d/, '方向'], [/^ldir/, '方向'], [/^(rot|rotout|detrot)$/, '擺放'], [/^detw/, '長度'], [/^lw/, '寬度'],
     [/^rkpos|^rkdir/, '模式'], [/^rkaim/, '瞄準'], [/^tedit$/, '文字'], [/^tc:/, '顏色'],
     [/^cack|^crun|^cpause|^creset/, '計時'], [/^cdur/, '時間'], [/^unload/, '電池'], [/^x(one|all|stop)$/, '放出'],
-    [/^frust$/, '狀態'], [/^mul/, '倍率'], [/^fk:/, '篩選'], [/^fy:/, '符合 →'], [/^fn:/, '其他 →'], [/^oach$/, '派出'], [/^sth/, '高度'], [/^gm/, '生成'], [/^g(on|off)$/, '運轉'], [/^fx/, '效果'], [/^(home|mcopy)$/, '']
+    [/^frust$/, '狀態'], [/^mul/, '倍率'], [/^fk:/, '篩選'], [/^fy:/, '符合 →'], [/^fn:/, '其他 →'], [/^oach$/, '派出'], [/^sth/, '高度'], [/^gm/, '生成'], [/^gx:/, '收到訊號'], [/^g(on|off)$/, '運轉'], [/^fx/, '效果'], [/^(home|mcopy)$/, '']
   ];
   const actGroup = a => { for (const [re, g] of ACT_G) if (re.test(a)) return g; return ''; };
   const isDel = a => a === 'del' || a === 'mdel' || a === 'drop';
@@ -3705,7 +3749,8 @@
     else if (p.type === 'fx' && a.startsWith('fs:')) { p.snd = a.slice(3); p._step = 0; store.dirty(); triggerFx(p); }
     else if (p.type === 'fx' && a.startsWith('fp:')) { p.pitch = +a.slice(3); store.dirty(); triggerFx(p); }
     else if (p.type === 'fx' && a === 'fxtest') triggerFx(p);
-    else if (p.type === 'gen' && (a === 'gmrock' || a === 'gmfe')) { p.make = a === 'gmfe' ? 'fe' : 'rock'; store.dirty(); fire('ui:toggle', { on: true }); }
+    else if (p.type === 'gen' && a.startsWith('gx:')) { if (a === 'gx:flip') p.rxm = 'flip'; else delete p.rxm; store.dirty(); }
+    else if (p.type === 'gen' && (a === 'gmrock' || a === 'gmfe' || a === 'gmfb')) { p._full = false; p.make = a === 'gmfe' ? 'fe' : a === 'gmfb' ? 'fb' : 'rock'; store.dirty(); fire('ui:toggle', { on: true }); }
     else if (p.type === 'boost' && a.startsWith('mul')) { p.mul = +a.slice(3); S.born[p.id] = performance.now(); store.dirty(); fire('ui:toggle', { on: p.mul >= 1 }); say(`${pname(p)} ${mulText(p.mul)}`); }
     else if (p.type === 'lift' && a.startsWith('ldir')) setLiftDir(p, a.slice(4));
     else if (p.type === 'lift' && a.startsWith('lw')) { const sp = liftSpan(p), mx = sp ? sp.max - sp.min + 1 : p.w, c0 = p.x + p.w / 2; p.w = a === 'lwmax' ? mx : clamp(p.w + (a === 'lw+' ? 2 : -2), 3, mx); p.x = Math.round(c0 - p.w / 2); clampLift(p); S.born[p.id] = performance.now(); store.dirty(); }
@@ -3778,7 +3823,7 @@
   function renderWarehouse() {
     const T = store.state.tasks.filter(t => !t.fake), set = store.state.settings;
     const OS = outlets(), multi = OS.length > 1;
-    const sig = [S.tab, S.tab === 'stats' ? Math.floor(Date.now() / 1000) + (S.statAsk || '') : '', [...S.open].join(), S.sel ? S.sel.id : '', S.delConfirm || '', set.smart, Math.floor(Date.now() / 60000), OS.map(o => o.id + o.label).join(),
+    const sig = [S.tab, (store.state.lost || []).map(c => c.id).join(), S.tab === 'stats' ? Math.floor(Date.now() / 1000) + (S.statAsk || '') : '', [...S.open].join(), S.sel ? S.sel.id : '', S.delConfirm || '', set.smart, Math.floor(Date.now() / 60000), OS.map(o => o.id + o.label).join(),
       T.map(t => [t.id, t.title, t.pri, t.auto, t.due, t.done, t.achievedAt, batteryWhere(t), chargeSeed(t), multi ? (outletOf(t) || {}).id : '', t.subs.map(sb => sb.id + sb.title + sb.pri + sb.done + subWhere(t, sb)).join()].join('~')).join('\n')].join('|');
     if (sig === S.whSig) return;
     S.whSig = sig;
@@ -3800,7 +3845,8 @@
     const list = S.tab === 'tasks'
       ? live.slice().sort((a, b) => store.pri(b) - store.pri(a) || dueOf(a) - dueOf(b) || (a.createdAt < b.createdAt ? -1 : 1))
       : ach.slice().sort((a, b) => (a.achievedAt < b.achievedAt ? 1 : -1));
-    if (!list.length) ul.append(mk('li', 'empty', S.tab === 'tasks' ? '' : '—'));
+    if (S.tab === 'ach') renderLost(ul);
+    if (!list.length && !(S.tab === 'ach' && lostCubes().length)) ul.append(mk('li', 'empty', S.tab === 'tasks' ? '' : '—'));
     const blank = () => mk('span', '', '');
     for (const t of list) {
       const li = mk('li', 'task' + (S.sel && S.sel.id === t.id ? ' sel' : ''), null, { id: t.id });
@@ -3872,7 +3918,7 @@
   }
   $('whList').addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
-    const li = b.closest('li'), t = store.task(li.dataset.id); if (!t) return;
+    const li = b.closest('li'), t = li && store.task(li.dataset.id); if (!t) return;
     const r = b.closest('[data-sub]'), sb = r ? store.sub(t, r.dataset.sub) : null;
     switch (b.dataset.act) {
       case 'open': if (S.open.has(t.id)) S.open.delete(t.id); else S.open.add(t.id); break;
@@ -3909,6 +3955,7 @@
   });
   // 成就：重置要按兩次（3 秒內）
   $('whList').addEventListener('click', e => {
+    const cb = e.target.closest('button[data-act="cubeout"]'); if (cb) { sendCube(cb.dataset.k); S.whSig = null; return; }
     const b = e.target.closest('button[data-act="sreset"]'); if (!b) return;
     const k = b.dataset.k, now = performance.now();
     if (S.statAsk === k && now - S.statAskT < 3000) { const ss = stats(); ss[k] = 0; ss.since[k] = new Date().toISOString(); S.statAsk = null; store.dirty(); fire('ui:toggle', { on: false }); say('已重置'); }
