@@ -19,6 +19,14 @@ function projectCatalog() {
   };
   // Image names are relative to assets/projects/. The first image is the cover.
   const works = [
+    { name:'Voltline', group:'Builds', art:'voltline', href:'/studio/voltline/', website:true,
+      tag:'Gamified Task Tracker',
+      description:'Tasks become batteries on a conveyor belt. Working charges them, deadlines rust them, '+
+        'and full ones fuse into pulse cubes. Build the factory with claws, filters and detectors.' },
+    { name:'Tabby Surf', group:'Builds', art:'tabby', tag:'Chrome Extension',
+      href:'https://chromewebstore.google.com/detail/ilpiaenbidfnijeiaecmeohldikmenig',
+      description:'An animated bookmarks bar on every page: drag to sort, drop one site on another to make a folder. '+
+        'Plus a new tab with video or image wallpapers. No accounts, no tracking.' },
     { name:'CharacterDesktop', group:'Builds', art:'cat', href:repo+'CharacterDesktop',
       description:'Turn any picture into a desktop pet you can drag around and poke.' },
     { name:'Dynamic Island Peek', group:'Builds', art:'island', href:repo+'dynamic-island-peek',

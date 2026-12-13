@@ -54,6 +54,64 @@ function projectArt(key, columns, rows, tones, hash) {
   }
 
   const scenes = {
+    voltline() {
+      // Task batteries riding a belt: one rusting, one charging, one full under the dock,
+      // and the pulse cube a full one turns into.
+      line('M28 214H458 M28 238H458', pale, 5);
+      for (let x = 44; x < 458; x += 32) oval(x, 226, 8, 8, ink, mid, 3);
+      line('M60 256H210 M236 256H398', mid, 3.8);
+      function battery(x, bars, c, edge = white) {
+        box(x, 158, 86, 50, 7, ink, edge, 5);
+        box(x + 86, 172, 9, 22, 2, edge);
+        for (let i = 0; i < bars; i++) box(x + 9 + i * 12.5, 167, 8, 32, 1, c);
+      }
+      battery(38, 2, amber, mid);
+      draw('M54 160l12 -9l10 9 M96 208l9 8l11 -6', null, amber, 4);
+      battery(156, 4, gold);
+      line('M172 146q8 -12 0 -24 M200 146q8 -12 0 -24', pale, 3);
+      // the dock: a frame over the belt, its bolt and the rings a full battery sends out
+      line('M262 208V86H392V208', white, 5);
+      line('M262 108H392', mid, 3);
+      draw('M333 26L301 76H325L315 112L356 58H332L343 26Z', gold, white, 3);
+      battery(276, 6, leaf);
+      oval(323, 183, 92, 52, null, pine, 3);
+      p.save(); p.translate(431, 208); p.scale(.42, .42);
+      draw('M0 0L-47 -20V-73L0 -93L47 -73V-20Z', ink, leaf, 6);
+      draw('M0 0V-53L47 -73V-20Z', pine, leaf, 5);
+      draw('M0 -53L-47 -73L0 -93L47 -73Z', leaf);
+      p.restore();
+      line('M431 150V132 M409 160L397 148 M453 160L465 148', leaf, 3);
+      star(104, 66, 20); star(212, 40, 12, white); star(452, 62, 18, white); star(462, 112, 9);
+    },
+    tabby() {
+      // A browser window: a bookmark lifted out of its bar by the pointer, and a new tab
+      // with a search bar over a sea at sunset.
+      box(56, 30, 400, 226, 12, dark, white, 5);
+      draw('M78 62V48Q78 40 86 40H168Q176 40 176 48V62', ink, pale, 4);
+      line('M57 62H455', mid);
+      line('M96 51H150', mid, 3);
+      for (const x of [72, 124, 236, 288, 340]) box(x, 70, 44, 15, 7, ink, pale, 3);
+      line('M57 92H455', mid, 3);
+      p.save();
+      p.beginPath(); p.roundRect(59, 94, 394, 159, [0, 0, 10, 10]); p.clip();
+      oval(372, 196, 34, 34, gold);
+      draw('M57 200H455V256H57Z', dark);
+      for (let j = 0; j < 4; j++) {
+        let d = 'M' + (40 - j * 13) + ' ' + (205 + j * 15);
+        for (let k = 0; k < 11; k++) d += ' q20 -11 40 0';
+        line(d, j ? mid : pale, j ? 3 : 4);
+      }
+      p.restore();
+      box(166, 134, 180, 26, 13, ink, white, 4);
+      oval(186, 146, 6, 6, null, pale, 3);
+      line('M191 151L197 157', pale, 3);
+      line('M206 147H296', mid, 3);
+      // the bookmark being dragged, and the gap the others opened for it
+      line('M180 78H226', mid, 2);
+      box(186, 90, 48, 17, 8, gold, white, 3);
+      draw('M222 98L252 119L237 120L245 137L236 141L228 124L217 133Z', white, dark, 4);
+      star(36, 70, 18); star(478, 118, 16, white); star(470, 236, 10); star(30, 214, 11, white);
+    },
     cat() {
       // A desktop window, a tabby leaning over the sill, and the arrow it is watching.
       box(79, 45, 334, 193, 11, ink, mid);
