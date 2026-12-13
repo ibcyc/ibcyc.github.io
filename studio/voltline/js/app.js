@@ -5346,7 +5346,15 @@
     try { store.import(txt); afterLoad(); store.save(); $('dpText').value = store.toJSON(true); dpMsg('已載入'); }
     catch (err) { dpMsg('無法載入：' + (err && err.message ? err.message : '格式錯誤')); }
   }
-  let resetArm = 0;
+  // 載入預設地圖：只換目前的場景，任務、設定、成就都不動；場上的脈波方塊先收到「完成」最上面
+  function loadDefaultMap() {
+    const s = st();
+    for (const it of s.items.filter(i => i.kind === 'cube')) loseCube(it, true);
+    const j = JSON.parse(store.toJSON()), d = store.defaultStation();
+    const i = Math.max(0, j.stations.findIndex(x => x.id === s.id)); d.id = s.id; j.stations[i] = d;
+    store.import(JSON.stringify(j)); S.anchor = null; S.sel = null; S.multi = null; afterLoad(); store.save();
+  }
+  let resetArm = 0, mapArm = 0;
   $('dataPanel').addEventListener('click', e => {
     const b = e.target.closest('button[data-dp]'); if (!b) return;
     const a = b.dataset.dp, txt = $('dpText').value;
@@ -5364,6 +5372,10 @@
       } catch (_) { dpMsg('這裡不能下載，請用複製'); }
     } else if (a === 'file') $('dpFile').click();
     else if (a === 'apply') applyJSON(txt);
+    else if (a === 'map') {
+      if (Date.now() - mapArm < 3000) { mapArm = 0; loadDefaultMap(); $('dpText').value = store.toJSON(true); setText(b, '載入預設地圖'); dpMsg('已載入預設地圖（任務沒有動）'); }
+      else { mapArm = Date.now(); setText(b, '再按一次：換掉目前場景'); setTimeout(() => setText(b, '載入預設地圖'), 3000); }
+    }
     else if (a === 'reset') {
       if (Date.now() - resetArm < 3000) { resetArm = 0; store.reset(); afterLoad(); store.save(); $('dpText').value = store.toJSON(true); setText(b, '重設'); dpMsg('已重設'); }
       else { resetArm = Date.now(); setText(b, '再按一次重設'); setTimeout(() => setText(b, '重設'), 3000); }
@@ -5383,7 +5395,7 @@
     if (b === lastBtn) return;
     lastBtn = b; if (!b) return;
     const txt = b.dataset.t ?? b.textContent, n = [...txt].length, r = b.getBoundingClientRect();
-    scramble(b, txt, { origin: Math.round(clamp((e.clientX - r.left) / Math.max(1, r.width), 0, 1) * n), dur: 360 });
+    scramble(b, txt, { origin: Math.round(clamp((e.clientX - r.left) / Math.max(1, r.width), 0, 1) * n), dur: 360, lock: true });
   });
 
   /* ---------- 迴圈 ---------- */
@@ -5471,5 +5483,5 @@
   }, reduced ? 0 : 300);
   requestAnimationFrame(frame);
 
-  WS.app = { S, addFromInput, slotAct, dispatchBattery, dispatchSub, autoDispatch, connect, history, undoScene, editText, endEdit, setFold, addPart, template, hitTest, startLiftPick, liftPickBelt, boxRelease, boxSelect, copyParts, pasteParts, groupDrag, moveGroup };
+  WS.app = { S, addFromInput, slotAct, dispatchBattery, dispatchSub, autoDispatch, connect, history, undoScene, editText, endEdit, setFold, addPart, template, hitTest, startLiftPick, liftPickBelt, boxRelease, boxSelect, copyParts, pasteParts, groupDrag, moveGroup, partRect, bbox, partCells, clampPart, snapAfterMove };
 })();

@@ -65,7 +65,11 @@
     text = text ?? el.dataset.t ?? el.textContent;
     el.dataset.t = text;
     const id = ++scId; el._sc = id;
+    // lock：亂碼的字寬跟原字不同，元素寬度會變；按鈕剛好在換行邊緣時會被擠到下一行、離開滑鼠又跳回來，一直來回跳。轉場期間把寬度固定住
+    if (el._lockW != null) { el.style.width = el._lockW; el.style.overflow = el._lockO; el.style.whiteSpace = el._lockS; el._lockW = null; }
     if (reduced) { el.textContent = text; return; }
+    if (o.lock) { el._lockW = el.style.width; el._lockO = el.style.overflow; el._lockS = el.style.whiteSpace; el.style.width = el.getBoundingClientRect().width + 'px'; el.style.overflow = 'hidden'; el.style.whiteSpace = 'nowrap'; }
+    const unlock = () => { if (el._lockW != null) { el.style.width = el._lockW; el.style.overflow = el._lockO; el.style.whiteSpace = el._lockS; el._lockW = null; } };
     const cs = cells(text), n = Math.max(1, cs.length);
     const dur = o.dur || 520, t0 = performance.now(), origin = o.origin;
     el._scUntil = t0 + dur + 20;   // 亂碼轉場中：別的效果（跑馬燈）先別動這個元素
@@ -75,7 +79,7 @@
     const tick = now => {
       if (el._sc !== id) return;
       const p = (now - t0) / dur;
-      if (p >= 1) { el.textContent = text; return; }
+      if (p >= 1) { el.textContent = text; unlock(); return; }
       let s = '';
       for (let i = 0; i < cs.length; i++) {
         const c = cs[i], a = th[i];

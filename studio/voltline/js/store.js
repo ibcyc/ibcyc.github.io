@@ -45,18 +45,46 @@
       settings: { beltSpeed: 6, gravity: 40, smart: false, dispatchEvery: 600, maxInFlight: 2, music: true, sfx: true, musicVol: 0.6, sfxVol: 0.7, whFold: false },
       activeStation: 'ws-01',
       stations: [{
-        id: 'ws-01', grid: { cols: 200, rows: 72 }, camera: { x: 0, y: 0 }, activeOutlet: 'o1',
+        // 預設地圖：派發 → 輸送帶 → 傳送門 → 充電座 → 輸送帶 → 升降機 → 夾取平臺 → 夾子 → 電池組合器 → 脈波框架
+        id: 'ws-01', grid: { cols: 200, rows: 72 }, camera: { x: 0, y: 0, z: 0.7, cx: 70, cy: 22 }, activeOutlet: 'o1',
         parts: [
-          { id: 'o1', type: 'outlet', x: 8, y: 1, label: 'A' },
-          { id: 'a1', type: 'axle', x: 5, y: 12 },
-          { id: 'a2', type: 'axle', x: 28, y: 12 },
-          { id: 'a3', type: 'axle', x: 40, y: 18 },
-          { id: 'a4', type: 'axle', x: 52, y: 18 },
-          { id: 'm1', type: 'motor', x: 5, y: 13, dir: 0 },
+          // 文字
+          { id: 't1', type: 'text', x: 14, y: 1, text: '任務 → 充電 → 組合 → 脈波', color: 'hi' },
+          { id: 't2', type: 'text', x: 3, y: 6, text: '① 派發', color: 'rain' },
+          { id: 't3', type: 'text', x: 44, y: 9, text: '② 充電：子任務做完就充滿', color: 'rain' },
+          { id: 't4', type: 'text', x: 86, y: 2, text: '③ 夾子把電池放進組合器，湊滿 5 顆合成脈波方塊', color: 'rain' },
+          { id: 't5', type: 'text', x: 123, y: 38, text: '④ 脈波框架：方塊放進來就一直發出脈波', color: 'rain' },
+          // ① 派發點 → 輸送帶 1 → 傳送門
+          { id: 'o1', type: 'outlet', x: 6, y: 3, label: 'A' },
+          { id: 'a1', type: 'axle', x: 4, y: 9 }, { id: 'a2', type: 'axle', x: 30, y: 9 },
+          { id: 'm1', type: 'motor', x: 4, y: 10, dir: 1 },
           { id: 'b1', type: 'belt', a: 'a1', b: 'a2' },
-          { id: 'b2', type: 'belt', a: 'a2', b: 'a3' },
-          { id: 'b3', type: 'belt', a: 'a3', b: 'a4' },
-          { id: 'c1', type: 'charger', x: 44, y: 22, slots: [null, null, null] }
+          { id: 'p1', type: 'portal', x: 24, y: 9, color: 'blue', dir: 0, pair: 'p1o', belt: 'b1', f: 0.8 },
+          { id: 'p1o', type: 'portal', x: 52, y: 5, color: 'orange', dir: 1, pair: 'p1' },
+          // ② 充電座
+          { id: 'c1', type: 'charger', x: 44, y: 11, slots: [null, null, null] },
+          // 充電座下面：輸送帶 2 → 升降機 → 輸送帶 3（夾取平臺）
+          { id: 'a3', type: 'axle', x: 40, y: 27 }, { id: 'a4', type: 'axle', x: 72, y: 27 },
+          { id: 'm2', type: 'motor', x: 40, y: 28, dir: 1 },
+          { id: 'b2', type: 'belt', a: 'a3', b: 'a4' },
+          { id: 'a5', type: 'axle', x: 74, y: 18 }, { id: 'a6', type: 'axle', x: 94, y: 18 },
+          { id: 'm3', type: 'motor', x: 74, y: 19, dir: 1 },
+          { id: 'b3', type: 'belt', a: 'a5', b: 'a6' },
+          { id: 'l1', type: 'lift', x: 68, y: 18, w: 5, dir: 'up', top: 'b3', bot: 'b2' },
+          { id: 'h1', type: 'pad', x: 84, y: 18, belt: 'b3' },
+          { id: 'e1', type: 'rail', x: 82, y: 6, w: 34 },
+          { id: 'q1', type: 'claw', x: 86, y: 6, rail: 'e1', a: 86, b: 108, mode: 'auto' },
+          // ③ 電池組合器 → ④ 脈波框架
+          { id: 'i1', type: 'comb', x: 98, y: 16, out: 'down' },
+          { id: 'F1', type: 'frame', x: 101, y: 35, rate: 60 },
+          // 合成方塊時：監測器 → 效果生成器放煙花 → 四個角落的震框機一起震
+          { id: 'w1', type: 'monitor', x: 124, y: 20, link: 'i1', when: 'make' },
+          { id: 'f1', type: 'fx', x: 131, y: 20, kind: 'firework' },
+          { id: 't6', type: 'text', x: 122, y: 16, text: '合成方塊時放煙花，四個角落的震框機一起震', color: 'rain' },
+          { id: 'V1', type: 'shk', x: 0, y: 0, mode: 'auto', range: 15, fx: ['f1'] },
+          { id: 'V2', type: 'shk', x: 195, y: 0, mode: 'auto', range: 15, fx: ['f1'] },
+          { id: 'V3', type: 'shk', x: 0, y: 66, mode: 'auto', range: 15, fx: ['f1'] },
+          { id: 'V4', type: 'shk', x: 195, y: 66, mode: 'auto', range: 15, fx: ['f1'] },
         ],
         items: []
       }],
@@ -428,6 +456,8 @@
       }
     },
     import(text) { this.state = sanitize(JSON.parse(text)); this.dirty(); },
-    reset() { this.state = demo(); this.dirty(); }
+    reset() { this.state = demo(); this.dirty(); },
+    // 只換場景（任務、設定都不動）
+    defaultStation() { return demo().stations[0]; }
   };
 })();
