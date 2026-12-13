@@ -22,7 +22,7 @@
     'charger:dock': 'dock', 'charger:eject': 'eject', 'charger:grind': 'grind',
     'clock:alarm': 'alarm', 'text:key': 'type', 'lift:start': 'lift', 'lift:end': 'clank',
     'box:in': 'dock', 'box:out': 'eject', 'box:grow': 'grow', 'cat:launch': 'launch', 'cat:land': 'clank', 'gen:make': 'eject',
-    'btn:press': 'press', 'rk:fire': 'rkFire', 'rk:boom': 'boom', 'mon:signal': 'signal', 'fw:up': 'fwUp', 'fw:pop': 'fwPop',
+    'btn:press': 'press', 'rk:fire': 'rkFire', 'rk:boom': 'boom', 'mon:signal': 'signal', 'det:pass': 'blip', 'stand:in': 'dock', 'fw:up': 'fwUp', 'fw:pop': 'fwPop',
     // 任務進度
     'task:start': 'start', 'sub:start': 'start', 'clock:start': 'start',
     'task:pause': 'pause', 'sub:pause': 'pause', 'clock:pause': 'pause',
@@ -33,7 +33,7 @@
     'scene:undo': 'undo', 'scene:redo': 'redo'
   };
   // 這兩個是「補位」：剛剛已經有別的聲音（例如按鈕本身觸發了開始），就不再多響一聲
-  const FILLER = new Set(['ui:click', 'ui:warn']);
+  const FILLER = new Set(['ui:click', 'ui:warn', 'det:pass']);
   let lastAt = 0, burst = 0;
   WS.on('*', (data, type) => {
     const m = MAP[type]; if (!m) return;

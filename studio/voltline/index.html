@@ -24,9 +24,13 @@ button:hover,button:focus-visible{color:var(--hi)}
 /* 左邊中間：零件 */
 #bar{position:fixed;z-index:3;left:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 .tool{cursor:grab;touch-action:none}
+.grp{display:flex;flex-direction:column;align-items:flex-start}
+.gh{color:var(--dim);font-size:12px;min-height:30px;padding:2px 0}.gh::before{content:"+ "}
+.grp.open>.gh{color:var(--fg)}.grp.open>.gh::before{content:"- "}
+.gl{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding-left:2ch}.grp:not(.open)>.gl{display:none}
 
 /* 左上：通知 */
-#toasts{position:fixed;z-index:5;left:12px;top:10px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none;max-width:min(460px,calc(100vw - 24px))}
+#toasts{position:fixed;z-index:5;left:12px;top:calc(10px + var(--app-dy,0px));display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none;max-width:min(460px,calc(100vw - 24px))}
 .toast{background-color:var(--bg);padding:6px 12px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--hi);pointer-events:auto;cursor:default}
 .toast.warn{color:var(--yel);--c:var(--yel)}.toast.ok{--c:#8a8a8a}.toast.help{color:var(--fg);font-size:12px}
 
@@ -71,9 +75,14 @@ body.whc #whFold::before,body.whc #whFold::after{content:none}
 #insp .gd,#insp .gd::before,#insp .gd::after{color:var(--gold)}
 
 /* 中上：零件設定 */
-#insp{position:fixed;z-index:6;left:50%;top:var(--insp-top,24px);transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 10px;background-color:var(--bg);padding:2px 12px;max-width:calc(100vw - 16px);user-select:none}
+#insp{position:fixed;z-index:6;left:50%;top:var(--insp-top,24px);transform:translateX(-50%);display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:0 12px;background-color:var(--bg);padding:4px 14px 6px;width:max-content;max-width:min(680px,calc(100vw - 16px));user-select:none}
+#insp .ih{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:30px}
+#insp .it{color:var(--hi)}
+#insp .is{grid-column:1/-1;color:var(--dim);font-size:12px;white-space:normal;overflow-wrap:anywhere;padding-bottom:4px;max-width:62ch}
+#insp .il{color:var(--dim);font-size:12px;text-align:right;white-space:nowrap}
+#insp .ib{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
+#insp .id button{min-height:30px}
 #insp[hidden]{display:none}
-#insp .desc{color:var(--fg);margin-right:4px}
 
 /* 任務列表底下：新增任務 */
 #cmd{display:flex;align-items:center;gap:0;margin:6px 0 0;min-height:34px}
@@ -126,7 +135,7 @@ button.bang{min-width:0;text-align:start}
 /* 視窗窄（小筆電、分割半個螢幕）：任務面板改成蓋在場景右邊的抽屜，場景用滿整個寬度 */
 @media(max-width:1100px){
   #main,#main:has(#whList.multi),body.whc #main{grid-template-columns:minmax(0,1fr)}
-  #wh{position:fixed;z-index:4;top:8px;right:12px;bottom:8px;width:min(440px,calc(100vw - 24px));background-color:var(--bg)}
+  #wh{position:fixed;z-index:4;top:calc(8px + var(--app-dy,0px));right:12px;bottom:8px;width:min(440px,calc(100vw - 24px));background-color:var(--bg)}
   body.whc #wh{bottom:auto;width:5ch}
 }
 /* 視窗矮：工具列和按鈕縮一點，才不會跟左上的通知、左下的選單撞在一起 */
@@ -168,23 +177,48 @@ body:not(.ready) .later{visibility:hidden}
 </div>
 
 <nav id="bar" class="later" aria-label="零件">
-  <button class="tool br" type="button" data-type="axle">轉軸</button>
-  <button class="tool br" type="button" data-type="motor">馬達</button>
-  <button class="tool br" type="button" data-type="outlet">派發點</button>
-  <button class="tool br" type="button" data-type="charger">充電座</button>
-  <button class="tool br" type="button" data-type="portal">傳送門</button>
-  <button class="tool br" type="button" data-type="clock">時鐘</button>
-  <button class="tool br" type="button" data-type="lift">升降機</button>
-  <button class="tool br" type="button" data-type="box">暫存箱</button>
-  <button class="tool br" type="button" data-type="boost">加速器</button>
-  <button class="tool br" type="button" data-type="catapult">彈射器</button>
-  <button class="tool br" type="button" data-type="gen">生成器</button>
-  <button class="tool br" type="button" data-type="rocket">火箭炮</button>
-  <button class="tool br" type="button" data-type="button">按鈕</button>
-  <button class="tool br" type="button" data-type="monitor">監測器</button>
-  <button class="tool br" type="button" data-type="fx">效果</button>
-  <button class="tool br" type="button" data-type="text">文字</button>
-  <button class="tool br" type="button" data-type="rock">石頭</button>
+  <div class="grp" data-g="move">
+    <button class="gh" type="button" aria-expanded="false">移動</button>
+    <div class="gl">
+      <button class="tool br" type="button" data-type="axle">轉軸</button>
+      <button class="tool br" type="button" data-type="motor">馬達</button>
+      <button class="tool br" type="button" data-type="portal">傳送門</button>
+      <button class="tool br" type="button" data-type="lift">升降機</button>
+      <button class="tool br" type="button" data-type="catapult">彈射器</button>
+    </div>
+  </div>
+  <div class="grp" data-g="add">
+    <button class="gh" type="button" aria-expanded="false">配件</button>
+    <div class="gl">
+      <button class="tool br" type="button" data-type="boost">加速器</button>
+      <button class="tool br" type="button" data-type="button">按鈕</button>
+      <button class="tool br" type="button" data-type="monitor">監測器</button>
+      <button class="tool br" type="button" data-type="det">通量檢測機</button>
+      <button class="tool br" type="button" data-type="filt">篩選器</button>
+    </div>
+  </div>
+  <div class="grp" data-g="keep">
+    <button class="gh" type="button" aria-expanded="false">儲存</button>
+    <div class="gl">
+      <button class="tool br" type="button" data-type="outlet">派發點</button>
+      <button class="tool br" type="button" data-type="charger">充電座</button>
+      <button class="tool br" type="button" data-type="box">暫存箱</button>
+      <button class="tool br" type="button" data-type="stand">展示架</button>
+    </div>
+  </div>
+  <div class="grp" data-g="tool">
+    <button class="gh" type="button" aria-expanded="false">工具</button>
+    <div class="gl">
+      <button class="tool br" type="button" data-type="clock">時鐘</button>
+      <button class="tool br" type="button" data-type="gen">生成器</button>
+      <button class="tool br" type="button" data-type="rocket">火箭炮</button>
+      <button class="tool br" type="button" data-type="fx">效果</button>
+      <button class="tool br" type="button" data-type="text">文字</button>
+      <button class="tool br" type="button" data-type="rock">石頭</button>
+      <button class="tool br" type="button" data-type="fbat">假電池</button>
+      <button class="tool br" type="button" data-type="fe">假能量塊</button>
+    </div>
+  </div>
 </nav>
 
 <div id="toasts" aria-hidden="true"></div>
@@ -219,14 +253,14 @@ body:not(.ready) .later{visibility:hidden}
 
 <div id="sr" class="sr" aria-live="polite"></div>
 
-<script defer src="js/core.js?v=49"></script>
-<script defer src="js/store.js?v=49"></script>
-<script defer src="js/sim.js?v=49"></script>
-<script defer src="js/audio.js?v=49"></script>
-<script defer src="js/sfx.js?v=49"></script>
-<script defer src="js/undo.js?v=49"></script>
-<script defer src="js/clockface.js?v=49"></script>
-<script defer src="js/marquee.js?v=49"></script>
-<script defer src="js/app.js?v=49"></script>
+<script defer src="js/core.js?v=63"></script>
+<script defer src="js/store.js?v=63"></script>
+<script defer src="js/sim.js?v=63"></script>
+<script defer src="js/audio.js?v=63"></script>
+<script defer src="js/sfx.js?v=63"></script>
+<script defer src="js/undo.js?v=63"></script>
+<script defer src="js/clockface.js?v=63"></script>
+<script defer src="js/marquee.js?v=63"></script>
+<script defer src="js/app.js?v=63"></script>
 </body>
 </html>

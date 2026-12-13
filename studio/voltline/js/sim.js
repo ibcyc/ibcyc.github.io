@@ -90,8 +90,8 @@
     return { id: b.id, a0: p.id, a1: q.id, x0, y0, x1, y1, L, r: pw ? pw.br.get(b.id) || 0 : 0, k: pw ? pw.bk.get(b.id) || 1 : 1 };
   };
   // 加速器倍率：馬達正下方那格；升降機看 lift 欄位
-  sim.boostMul = (st, m) => { const b = st.parts.find(q => q.type === 'boost' && !q.lift && !q.gen && q.x === m.x && q.y === m.y + 1); return b ? b.mul : 1; };
-  sim.liftMul = (st, e) => { const b = st.parts.find(q => q.type === 'boost' && q.lift === e.id); return b ? b.mul : 1; };
+  sim.boostMul = (st, m) => { const b = st.parts.find(q => q.type === 'boost' && !q.lift && !q.gen && q.x === m.x && q.y === m.y + 1); return b ? b.mul * (b._burst > performance.now() ? 2 : 1) : 1; };
+  sim.liftMul = (st, e) => { const b = st.parts.find(q => q.type === 'boost' && q.lift === e.id); return b ? b.mul * (b._burst > performance.now() ? 2 : 1) : 1; };
 
   // 暫存箱：東西越多箱子越大。等級 L：內寬 5+2L、內高 1+L，每一列放 3+L 個（一個字一個空格）
   sim.BOX_MAX = 30;
@@ -183,7 +183,7 @@
 
   sim.step = (dt, ev) => {
     const st = store.station();
-    const items = st.items.filter(i => !i.box);
+    const items = st.items.filter(i => !i.box && !i.stand);
     if (!items.length) return;
     const { beltSpeed: spd, gravity: g } = store.state.settings;
     const { cols, rows } = st.grid;
@@ -316,7 +316,7 @@
     // 彈射器：東西進到發射台（貼在輸送帶上就是經過那一點；憑空放置就是從上面掉進杯子裡），
     // 沿拋物線飛到配對的落點
     for (const a of st.parts) {
-      if (a.type !== 'catapult' || a.role !== 'L') continue;
+      if (a.type !== 'catapult' || a.role !== 'L' || a.off) continue;
       if (a._cd > 0) a._cd -= dt;
       const b = sim.byId(st, a.pair); if (!b) continue;
       const A = sim.portalCenter(st, a, geo);
@@ -351,7 +351,7 @@
     }
 
     // 傳送門：從藍色穿進去，從配對的橘色出來；方向跟著橘色轉（兩個同方向就是原方向繼續走）
-    const blues = st.parts.filter(p => p.type === 'portal' && p.color === 'blue');
+    const blues = st.parts.filter(p => p.type === 'portal' && p.color === 'blue' && !p.off);
     if (blues.length) for (const it of items) {
       if (it._held || it.wait > 0 || it.lift || it.fly || it.box) continue;
       if (it._tp > 0) continue;

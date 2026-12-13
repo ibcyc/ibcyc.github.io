@@ -93,7 +93,7 @@
         subs.push({ id: sid, title: st, pri: Number.isFinite(s.pri) ? int(s.pri, 0, 3, 0) : opri, done: !!s.done, doneAt: s.done ? str(s.doneAt) : null, spent: num(s.spent, 0, 1e12, 0) });
       }
       const due = str(t.due) && !isNaN(Date.parse(t.due)) ? t.due : null;
-      out.push({ id, title, pri: opri, auto: t.auto === true, due, outlet: str(t.outlet), createdAt: str(t.createdAt) || iso(), done: !!t.done, achievedAt: str(t.achievedAt), spent: num(t.spent, 0, 1e12, 0), subs });
+      out.push({ id, title, pri: opri, auto: t.auto === true, due, outlet: str(t.outlet), createdAt: str(t.createdAt) || iso(), done: !!t.done, achievedAt: str(t.achievedAt), spent: num(t.spent, 0, 1e12, 0), subs, ...(t.fake ? { fake: true } : {}), ...(t.rust ? { rust: true } : {}) });
     }
     return out;
   }
@@ -109,11 +109,12 @@
     const g = s.grid || {};
     const cols = int(g.cols, 40, 400, 120), rows = int(g.rows, 20, 200, 46);
     const live = new Map(tasks.filter(t => !t.achievedAt).map(t => [t.id, t]));
+    const achT = new Map(tasks.filter(t => t.achievedAt).map(t => [t.id, t]));   // 已完成的任務：電池可以被派出來放展示架
     const ids = new Set(), parts = [];
     const nid = (p, pre) => { let id = str(p.id) ? p.id.slice(0, 24) : ''; if (!id || ids.has(id)) id = pre + 'x' + parts.length; ids.add(id); return id; };
     const src = Array.isArray(s.parts) ? s.parts : [];
     for (const p of src) {
-      if (!p || !['axle', 'motor', 'outlet', 'charger', 'portal', 'clock', 'text', 'lift', 'box', 'boost', 'catapult', 'gen', 'rocket', 'button', 'monitor', 'fx'].includes(p.type)) continue;
+      if (!p || !['axle', 'motor', 'outlet', 'charger', 'portal', 'clock', 'text', 'lift', 'box', 'boost', 'catapult', 'gen', 'rocket', 'button', 'monitor', 'fx', 'det', 'stand', 'filt'].includes(p.type)) continue;
       if (p.type === 'text' && !textLines(p.text).length) continue;
       const q = { id: nid(p, p.type[0]), type: p.type, x: int(p.x, 0, cols - 1, 0), y: int(p.y, 0, rows - 1, 0) };
       if (p.type === 'motor') q.dir = [1, -1, 0].includes(p.dir) ? p.dir : 0;
@@ -125,17 +126,27 @@
       // 加速器：貼在馬達正下方，或升降機下面那條輸送帶的正下方（lift 記住是哪台）；mul 倍率
       if (p.type === 'boost') { q.mul = BOOST_MUL.includes(p.mul) ? p.mul : 2; if (str(p.lift)) q.lift = p.lift; else if (str(p.gen)) q.gen = p.gen; }
       // 生成器：x 是最左欄、y 是最上列（11×3）；make 是生成的東西（目前只有石頭）、off 是停止中
-      if (p.type === 'gen') { q.make = 'rock'; if (p.off) q.off = true; }
+      if (p.type === 'gen') { q.make = p.make === 'fe' ? 'fe' : 'rock'; if (p.off) q.off = true; }
       // 火箭炮：mode pos 轟炸 (tx, ty)、dir 往 ang 方向直射（畫面上的角度，y 往下）
       if (p.type === 'rocket') { q.mode = p.mode === 'pos' ? 'pos' : 'dir'; q.ang = num(p.ang, -Math.PI, Math.PI, -Math.PI / 3); q.tx = int(p.tx, 0, cols - 1, Math.min(cols - 1, q.x + 24)); q.ty = int(p.ty, 0, rows - 1, Math.max(0, q.y - 8)); }
       // 按鈕：host 是放進去的火箭炮或效果
       if (p.type === 'button' && str(p.host)) q.host = p.host;
       // 監測器：link 是綁定的充電座、when 是什麼時候送訊號（充滿／每完成一格／放入電池）
-      if (p.type === 'monitor') { q.link = str(p.link); q.when = ['full', 'step', 'dock'].includes(p.when) ? p.when : 'full'; }
+      // 監測器：link 是看著的零件（充電座／暫存箱／時鐘／篩選器／派發點／展示架），when 什麼時候送，n 是暫存箱「滿 N 個」
+      if (p.type === 'monitor') { q.link = str(p.link); q.when = ['full', 'step', 'dock', 'in', 'out', 'n', 'alarm', 'hit', 'all'].includes(p.when) ? p.when : 'full'; if (p.when === 'n') q.n = int(p.n, 1, 99, 5); if (str(p.det)) q.det = p.det; }
+      // 通量檢測機：w 是長度（3~40）、rot 0 橫的 1 直的
+      if (p.type === 'det') { q.w = int(p.w, 3, 40, 7); q.rot = p.rot ? 1 : 0; }
+      // 展示架：y 是插座那一列、h 是柱子高度（0~24）
+      if (p.type === 'stand') q.h = int(p.h, 0, 24, 2);
+      // 篩選器：box 是裝上的暫存箱、kind 篩什麼、yes / no 是符合／其他的出口（left/down/right/none）
+      if (p.type === 'filt') { const D = ['left', 'down', 'right', 'none']; q.kind = ['any', 'battery', 'sub', 'rock', 'fe', 'fbat', 'rust', 'full', 'ach'].includes(p.kind) ? p.kind : 'battery'; q.yes = D.includes(p.yes) ? p.yes : 'left'; q.no = D.includes(p.no) ? p.no : 'right'; if (str(p.box)) q.box = p.box; }
+      // 派發點 ach：正在派出已完成的電池
+      if (p.type === 'outlet' && p.ach) q.ach = true;
       if (p.type === 'fx') q.kind = 'firework';
       // 彈射器：發射台（role L）＋落點（role T）成對；可以貼在輸送帶上（跟傳送門一樣記住比例位置）
+      if ((p.type === 'catapult' || p.type === 'portal') && p.off) q.off = true;
       if (p.type === 'catapult') { q.role = p.role === 'T' ? 'T' : 'L'; q.pair = str(p.pair); if (str(p.belt)) { q.belt = p.belt; q.f = num(p.f, 0, 1, 0.5); } }
-      if (p.type === 'text') { q.text = textLines(p.text).join('\n'); q.color = TEXT_TONES.includes(p.color) ? p.color : 'hi'; }   // 文字零件：最多 8 行、每行 60 字
+      if (p.type === 'text') { q.text = textLines(p.text).join('\n'); q.color = TEXT_TONES.includes(p.color) ? p.color : 'hi'; if (str(p.mon)) { q.mon = p.mon; q.dx = int(p.dx, -400, 400, 0); q.dy = int(p.dy, -200, 200, 0); } }   // 文字零件：最多 8 行、每行 60 字
       // 升降機：top / bot 是上下兩條輸送帶，x 是最左邊那格、w 是寬度，dir 往上或往下送
       if (p.type === 'lift') { q.top = str(p.top); q.bot = str(p.bot); q.w = int(p.w, 3, 400, 5); q.dir = p.dir === 'down' ? 'down' : 'up'; }
       if (p.type === 'clock') {
@@ -200,8 +211,13 @@
     for (const p of parts) if (p.type === 'boost' && p.lift && !parts.some(q => q.type === 'lift' && q.id === p.lift)) delete p.lift;
     for (const p of parts) if (p.type === 'boost' && p.gen && !parts.some(q => q.type === 'gen' && q.id === p.gen)) delete p.gen;
     for (const p of parts) if (p.type === 'button' && p.host && !parts.some(q => q.id === p.host && (q.type === 'rocket' || q.type === 'fx'))) delete p.host;
-    for (const p of parts) if (p.type === 'monitor' && p.link && !parts.some(q => q.id === p.link && q.type === 'charger')) p.link = null;
+    for (const p of parts) if (p.type === 'monitor' && p.link && !parts.some(q => q.id === p.link && ['charger', 'box', 'clock', 'filt', 'outlet', 'stand'].includes(q.type))) p.link = null;
+    for (const p of parts) if (p.type === 'monitor' && p.det && !parts.some(q => q.id === p.det && q.type === 'det')) delete p.det;
+    for (const p of parts) if (p.type === 'filt' && p.box && !parts.some(q => q.id === p.box && q.type === 'box')) delete p.box;
+    for (const p of parts) if (p.type === 'text' && p.mon && !parts.some(q => q.id === p.mon && q.type === 'monitor')) { delete p.mon; delete p.dx; delete p.dy; }
     const boxes = new Set(parts.filter(p => p.type === 'box').map(p => p.id));
+    const stands = new Set(parts.filter(p => p.type === 'stand').map(p => p.id)), onStand = new Set();
+    const standOf = it => (stands.has(it.stand) && !onStand.has(it.stand) && !boxes.has(it.box) ? (onStand.add(it.stand), { stand: it.stand }) : {});
     // 收在暫存箱裡的東西：箱子不在了就留在原地掉下去
     const boxOf = it => (boxes.has(it.box) ? { box: it.box, bt: num(it.bt, 0, 1e15, 0) } : {});
     const items = [], batt = new Set(), iids = new Set();
@@ -210,10 +226,10 @@
       if (it.kind === 'rock') {   // 石頭：沒有任務，只是測試用的東西
         let id = str(it.id) ? it.id.slice(0, 24) : rid('i'); if (iids.has(id)) id = rid('i'); iids.add(id);
         const onBelt = belts.has(it.belt) && Number.isFinite(it.s);
-        items.push({ id, kind: 'rock', task: null, sub: null, x: num(it.x, -5, cols + 5, 0), y: num(it.y, -5, rows, 0), vx: 0, vy: num(it.vy, -40, 40, 0), belt: onBelt ? it.belt : null, s: onBelt ? it.s : null, ejected: str(it.ejected), wait: num(it.wait, 0, 10, 0), ...boxOf(it) });
+        items.push({ id, kind: 'rock', ...(it.fe ? { fe: true } : {}), task: null, sub: null, x: num(it.x, -5, cols + 5, 0), y: num(it.y, -5, rows, 0), vx: 0, vy: num(it.vy, -40, 40, 0), belt: onBelt ? it.belt : null, s: onBelt ? it.s : null, ejected: str(it.ejected), wait: num(it.wait, 0, 10, 0), ...boxOf(it), ...standOf(it) });
         continue;
       }
-      const t = live.get(it.task); if (!t) continue;
+      const t = live.get(it.task) || (it.kind === 'battery' ? achT.get(it.task) : null); if (!t) continue;
       let sub = null;
       if (it.kind === 'sub') {
         const sb = t.subs.find(x => x.id === it.sub);
@@ -227,12 +243,12 @@
       if (iids.has(id)) id = rid('i');
       iids.add(id);
       const onBelt = belts.has(it.belt) && Number.isFinite(it.s);
-      items.push({ id, kind: it.kind, task: t.id, sub, x: num(it.x, -5, cols + 5, 0), y: num(it.y, -5, rows, 0), vx: 0, vy: num(it.vy, -40, 40, 0), belt: onBelt ? it.belt : null, s: onBelt ? it.s : null, ejected: str(it.ejected), wait: num(it.wait, 0, 10, 0), ...boxOf(it) });
+      items.push({ id, kind: it.kind, task: t.id, sub, x: num(it.x, -5, cols + 5, 0), y: num(it.y, -5, rows, 0), vx: 0, vy: num(it.vy, -40, 40, 0), belt: onBelt ? it.belt : null, s: onBelt ? it.s : null, ejected: str(it.ejected), wait: num(it.wait, 0, 10, 0), ...boxOf(it), ...standOf(it) });
     }
     const outlets = parts.filter(p => p.type === 'outlet');
     const cam = s.camera || {};
     return {
-      id: str(s.id) || d.id, grid: { cols, rows }, camera: { x: num(cam.x, -200, cols + 200, 0), y: num(cam.y, -200, rows + 200, 0), z: num(cam.z, 0.5, 2.5, 1) },
+      id: str(s.id) || d.id, grid: { cols, rows }, camera: { x: num(cam.x, -200, cols + 200, 0), y: num(cam.y, -200, rows + 200, 0), z: num(cam.z, 0.5, 2.5, 1), ...(Number.isFinite(cam.cx) && Number.isFinite(cam.cy) ? { cx: num(cam.cx, -200, cols + 200, cols / 2), cy: num(cam.cy, -200, rows + 200, rows / 2) } : {}) },
       activeOutlet: outlets.some(o => o.id === s.activeOutlet) ? s.activeOutlet : (outlets[0] ? outlets[0].id : null),
       parts, items
     };
@@ -321,7 +337,7 @@
       return n;
     },
     nextPartId(type) {
-      const pre = { belt: 'b', axle: 'a', motor: 'm', outlet: 'o', charger: 'c', gate: 'g', portal: 'p', clock: 'k', text: 't', lift: 'l', box: 'x', boost: 's', catapult: 'j', gen: 'n', rocket: 'r', button: 'u', monitor: 'w', fx: 'f' }[type];
+      const pre = { belt: 'b', axle: 'a', motor: 'm', outlet: 'o', charger: 'c', gate: 'g', portal: 'p', clock: 'k', text: 't', lift: 'l', box: 'x', boost: 's', catapult: 'j', gen: 'n', rocket: 'r', button: 'u', monitor: 'w', fx: 'f', det: 'd', stand: 'v', filt: 'y' }[type];
       let n = 0;
       for (const s of this.state.stations) for (const q of s.parts) if (q.id[0] === pre) { const k = parseInt(q.id.slice(1), 10); if (k > n) n = k; }
       return pre + (n + 1);
