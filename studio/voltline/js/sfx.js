@@ -30,7 +30,10 @@
     'task:create': 'create', 'sub:create': 'create',
     'task:revert': 'revert', 'sub:undone': 'revert',
     // 場景
-    'scene:undo': 'undo', 'scene:redo': 'redo'
+    'scene:undo': 'undo', 'scene:redo': 'redo',
+    // 生活
+    'kitty:meow': 'meow', 'kitty:purr': 'purr', 'kitty:land': 'pat', 'kitty:splash': 'splash', 'tree:grow': by('toggleOn', 'toggleOff'),
+    'ws:run': 'wsRun', 'trash:eat': 'trash', 'focus:on': 'focusOn', 'focus:off': 'focusOff', 'shk:pulse': 'shk'
   };
   // 這兩個是「補位」：剛剛已經有別的聲音（例如按鈕本身觸發了開始），就不再多響一聲
   const FILLER = new Set(['ui:click', 'ui:warn', 'det:pass']);

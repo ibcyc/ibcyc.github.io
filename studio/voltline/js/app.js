@@ -26,7 +26,7 @@
     mineral: [255, 144, 79], violet: [194, 153, 255], amethyst: [134, 98, 202],
     mint: [99, 245, 180], glow: [255, 206, 104]
   });
-  const NAMES = { comb: '電池組合器', frame: '脈波框架', beacon: '成就燈塔', pad: '夾取平臺', rail: '平臺', claw: '夾子', filt: '篩選器', fbat: '假電池', fe: '假能量塊', stand: '展示架', det: '通量偵測模塊', rocket: '火箭炮', button: '按鈕', monitor: '監測器', fx: '效果生成器', gen: '生成器', box: '箱子', boost: '加速模塊', catapult: '彈射器', lift: '升降機', text: '文字', clock: '時鐘', axle: '轉軸', motor: '馬達', belt: '輸送帶', outlet: '派發點', charger: '充電座', portal: '傳送門', rock: '石頭' };
+  const NAMES = { kit: '短輸送帶', shk: '震框機', cat: '貓咪', tree: '樹', pool: '泳池', trash: '垃圾桶', ws: '工作站', focus: '全域控制器', comb: '電池組合器', frame: '脈波框架', beacon: '成就燈塔', pad: '夾取平臺', rail: '平臺', claw: '夾子', filt: '篩選器', fbat: '假電池', fe: '假能量塊', stand: '展示架', det: '通量偵測模塊', rocket: '火箭炮', button: '按鈕', monitor: '監測器', fx: '效果生成器', gen: '生成器', box: '箱子', boost: '加速模塊', catapult: '彈射器', lift: '升降機', text: '文字', clock: '時鐘', axle: '轉軸', motor: '馬達', belt: '輸送帶', outlet: '派發點', charger: '充電座', portal: '傳送門', rock: '石頭' };
   const FE_G = '[<+>]';
   // 時鐘：外框 21×5，裡面是三列高的七段數字 MM:SS（超過一小時改成 時:分）
   const { W: CLK_W, H: CLK_H } = WS.clockface;
@@ -558,7 +558,25 @@
     add(p.x, p.y + 1, '[', 'text', 0.85, true); add(p.x + 1, p.y + 1, '(', 'text', 0.8, true); add(p.x + 3, p.y + 1, ')', 'text', 0.8, true); add(p.x + 4, p.y + 1, ']', 'text', 0.85, true);
     if (!btnIn(p)) add(p.x + 2, p.y + 1, '.', 'rain', 0.6, true);
   }
+  // 監測器的大小：橫的 7×3，直的 3×5；rot 0 接點朝下、1 朝右、2 朝上、3 朝左
+  const monDim = p => (p.rot % 2 ? { w: 3, h: 5 } : { w: MON_W, h: 3 });
+  const monDot = p => [[p.x + 3, p.y + 2], [p.x + 2, p.y + 2], [p.x + 3, p.y], [p.x, p.y + 2]][p.rot || 0];
+  const MON_ROT = ['接點朝下', '接點朝右', '接點朝上', '接點朝左'];
   function monCells(p, now, add) {
+    const q = S.monFx[p.id] ? now - S.monFx[p.id] : 9999, sig = q < 600, c = (p.link && sim.byId(st(), p.link)) || (p.det && sim.byId(st(), p.det));
+    const { w, h } = monDim(p), [dx, dy] = monDot(p), vert = w < h, edge = sig ? 'yellow' : 'steel';
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const x = p.x + i, y = p.y + j, top = j === 0, bot = j === h - 1, l = i === 0, r = i === w - 1;
+      if (x === dx && y === dy) { add(x, y, sig ? '*' : c ? '●' : '?', sig || !c ? 'yellow' : 'mint', 1, true); continue; }
+      if (top || bot || l || r) { add(x, y, top ? (l ? '┌' : r ? '┐' : '─') : bot ? (l ? '└' : r ? '┘' : '─') : '│', edge, 0.9, true); continue; }
+      // 裡面：波紋跑馬燈（橫的是高低長條，直的是左右長條）
+      const k = vert ? j : i, ph = reduced ? 0 : now / (c ? 170 : 520), v = (Math.sin(k * 1.25 - ph) + Math.sin(k * 0.6 + ph * 0.7) * 0.5 + 1.5) / 3;
+      const G = vert ? '▏▎▍▌▋▊▉█' : '▁▂▃▄▅▆▇█', gi = Math.max(0, Math.min(7, Math.round(v * 7)));
+      if (sig && !reduced) add(x, y, (Math.floor(now / 80) + k) % 2 ? '!' : garbChar(k * 7 + p.x, now), 'yellow', 0.95, true);
+      else add(x, y, c ? G[gi] : G[0], c ? 'blue' : 'rain', c ? 0.95 : 0.45, true);
+    }
+  }
+  function monCellsOld(p, now, add) {
     const q = S.monFx[p.id] ? now - S.monFx[p.id] : 9999, sig = q < 600, c = (p.link && sim.byId(st(), p.link)) || (p.det && sim.byId(st(), p.det)), W = '_.-^-._', ph = reduced ? 0 : Math.floor(now / (c ? 140 : 400));
     for (const [r, l, m] of [[0, '+', '-'], [2, '+', '-']]) { add(p.x, p.y + r, l, 'text', 0.85, true); for (let i = 1; i < MON_W - 1; i++) if (!(r === 2 && i === 3)) add(p.x + i, p.y + r, m, 'text', 0.65, true); add(p.x + MON_W - 1, p.y + r, l, 'text', 0.85, true); }
     add(p.x, p.y + 1, '|', 'text', 0.85, true); add(p.x + MON_W - 1, p.y + 1, '|', 'text', 0.85, true);
@@ -793,6 +811,7 @@
     S.notes = S.notes.filter(n => !n.dead);
   }
   function triggerFx(p) {
+    shkFromFx(p);
     const now = performance.now(); S.fxFx[p.id] = now;
     if (p.mode === 'snd') { p._step = (p._step || 0) + 1; playTone(p.snd || 'ding', p.pitch || 0, p.x + 2, p.y - 1, p._step - 1); return; }
     for (let i = 0; i < 3; i++) S.shells.push({ x: p.x + 2.5, y: p.y - 0.2, vx: (Math.random() - 0.5) * 6 + (i - 1) * 2.5, vy: -(19 + Math.random() * 6), t0: now + i * 260, tone: fwTone(), sm: 0, snd: false });
@@ -835,16 +854,19 @@
     return st().parts.filter(q => q !== m && q.type === type && (r => r && r.x1 >= R.x0 - 1 && r.x0 <= R.x1 + 1 && r.y1 >= R.y0 - 1 && r.y0 <= R.y1 + 1)(partRect(q)));
   }
   // 收得到訊號的零件；每個零件收到之後 0.5 秒內不會再動（避免接成迴圈一直觸發）
-  const RX = ['frame', 'beacon', 'pad', 'claw', 'fx', 'rocket', 'box', 'gen', 'motor', 'clock', 'portal', 'catapult', 'boost', 'lift'];
+  const RX = ['shk', 'filt', 'ws', 'frame', 'beacon', 'pad', 'claw', 'fx', 'rocket', 'box', 'gen', 'motor', 'clock', 'portal', 'catapult', 'boost', 'lift'];
   const rxLabel = q => (q.type === 'box' && q.rxm === 'flip' ? '開／關' : q.type === 'gen' && q.rxm === 'flip' ? '開始／停止' : RX_L[q.type]);
-  const RX_L = { frame: '退出方塊', beacon: '退出電池', pad: '擋住／放行', claw: '跑一輪', fx: '放煙花／音效', rocket: '發射', box: '放出一個', gen: '生成一個', motor: '開／停', clock: '開始倒數', portal: '開／關', catapult: '開／關', boost: '加速 2 秒', lift: '換方向' };
+  const RX_L = { shk: '震一下', filt: '開／關', ws: '執行', frame: '退出方塊', beacon: '退出電池', pad: '擋住／放行', claw: '跑一輪', fx: '放煙花／音效', rocket: '發射', box: '放出一個', gen: '生成一個', motor: '開／停', clock: '開始倒數', portal: '開／關', catapult: '開／關', boost: '加速 2 秒', lift: '換方向' };
   const receivers = m => RX.flatMap(t => neighborsOf(m, t));
   const entryOf = q => (q.type === 'portal' && q.color !== 'blue') || (q.type === 'catapult' && q.role === 'T') ? sim.byId(st(), q.pair) || q : q;
   const isOff = p => !!(p.off || ((p.type === 'portal' || p.type === 'catapult') && (sim.byId(st(), p.pair) || {}).off));
-  function receive(q, m, now) {
+  function receive(q, m, now, val) {
     if (now - (S.rxAt[q.id] || 0) < 500) return false;
     S.rxAt[q.id] = now; S.rxFx[q.id] = now;
-    if (q.type === 'fx') triggerFx(q);
+    if (q.type === 'filt') { q.off = val === 'on' ? false : val === 'off' ? true : !q.off; }
+    else if (q.type === 'ws') { if (!runWs(q, true)) return false; }
+    else if (q.type === 'shk') { if (!shkPulse(q, true, true)) return false; }
+    else if (q.type === 'fx') triggerFx(q);
     else if (q.type === 'rocket') fireRocket(q);
     else if (q.type === 'box') { if (q.rxm === 'flip') { q.gate = boxOpen(q) ? 'shut' : 'open'; q._drain = false; say(`${pname(q)} ${q.gate === 'open' ? '打開' : '關上'}`); } else boxRelease(q); }
     else if (q.type === 'pad') q.off = !q.off;
@@ -859,18 +881,20 @@
     else if (q.type === 'claw') { if (q.mode === 'off' || !clawStart(q)) return false; }
     store.dirty(); return true;
   }
-  function monSignal(m, only) {
+  function monSignal(m, only, val) {
     const now = performance.now(); S.monFx[m.id] = now; S.monN[m.id] = (S.monN[m.id] || 0) + 1; fire('mon:signal', { p: m });
     for (const t of progOf(m)) S.txFx[t.id] = now;
     for (const q of receivers(m)) {
       if (only && !(only === 'fx' ? q.type === 'fx' && q.mode !== 'snd' : only === 'fxsnd' ? q.type === 'fx' && q.mode === 'snd' : only === 'fxall' ? q.type === 'fx' : q.type === only)) continue;
-      const r = partRect(q); if (receive(q, m, now)) S.sigs.push({ x0: m.x + 3, y0: m.y + 1, x1: Math.round((r.x0 + r.x1) / 2), y1: r.y0, t0: now });
+      if (q.type === 'ws' && q.id === m.link) continue;   // 看著工作站的監測器不再讓它自己執行
+      const r = partRect(q); if (receive(q, m, now, val)) S.sigs.push({ x0: m.x + 3, y0: m.y + 1, x1: Math.round((r.x0 + r.x1) / 2), y1: r.y0, t0: now });
     }
   }
   // 監測器能看著的零件，和每一種的「什麼時候送訊號」
   const WHEN = {
     charger: [['full', '充滿時'], ['step', '每完成一格'], ['dock', '放入電池時']],
-    box: [['in', '東西進來'], ['out', '東西出去'], ['n', '滿 N 個時']],
+    box: [['in', '東西進來'], ['out', '東西出去'], ['n', '滿 N 個時'], ['lvl', '容量開關']],
+    ws: [['run', '執行時']],
     clock: [['alarm', '時間到']],
     filt: [['hit', '符合的出去'], ['all', '每個出去']],
     outlet: [['out', '派出時']],
@@ -889,6 +913,7 @@
   WS.on('sub:done', d => { if (d && d.task) monEvent((slotOf(d.task.id) || {}).c, ['step']); });
   WS.on('task:full', d => { if (d && d.task) monEvent((slotOf(d.task.id) || {}).c, ['step', 'full']); });
   WS.on('box:in', d => { if (!d || !d.p) return; monEvent(d.p, ['in']); const n = sim.boxCount(st(), d.p); monEvent(d.p, ['n'], m => n === (m.n || 5)); });
+  WS.on('ws:run', d => { if (d && d.p) monEvent(d.p, ['run']); });
   WS.on('box:out', d => { if (d && d.p) monEvent(d.p, ['out']); });
   WS.on('clock:alarm', d => { if (d && d.p) monEvent(d.p, ['alarm']); });
   WS.on('filt:pass', d => { if (d && d.p) monEvent(d.p, d.ok ? ['hit', 'all'] : ['all']); });
@@ -976,6 +1001,14 @@
   function filtCells(p, now, add) {
     const b = (p.box && sim.byId(st(), p.box)) || (p.claw && sim.byId(st(), p.claw)), q = S.filtFx[p.id] ? now - S.filtFx[p.id] : 9999, hot = q < 300;
     const yes = p.yes || 'left', no = p.no || 'right', tone = d => (p.claw ? null : yes === d ? 'green' : no === d ? 'red' : null);
+    if (p.belt && !b) {   // 蓋在輸送帶上：變成輸送帶的一段；往下的那一種在下面標 v
+      const by = p.by || 'pass', bn = p.bn || 'down';
+      add(p.x, p.y, '╞', 'steel', 0.95, true); add(p.x + 1, p.y, '═', 'enamel', 0.8, true);
+      add(p.x + 2, p.y, hot && !reduced ? garbChar(p.x * 7, now) : FILT_G[p.kind || 'battery'], hot ? (S.filtHit === p.id ? 'green' : 'red') : 'gold', 1, true);
+      add(p.x + 3, p.y, '═', 'enamel', 0.8, true); add(p.x + 4, p.y, '╡', 'steel', 0.95, true);
+      if (by === 'down' || bn === 'down') add(p.x + 2, p.y + 1, 'v', by === 'down' && bn === 'down' ? 'yellow' : by === 'down' ? 'green' : 'red', 0.9, true).keep = true;
+      return;
+    }
     add(p.x, p.y, '[', b ? 'text' : 'yellow', 0.85, true); add(p.x + 1, p.y, '=', 'text', 0.7, true);
     add(p.x + 2, p.y, hot && !reduced ? garbChar(p.x * 7, now) : FILT_G[p.kind || 'battery'], hot ? (S.filtHit === p.id ? 'green' : 'red') : 'gold', 1, true);
     add(p.x + 3, p.y, '=', 'text', 0.7, true); add(p.x + 4, p.y, ']', b ? 'text' : 'yellow', 0.85, true);
@@ -993,10 +1026,49 @@
       if (c.type !== 'claw' || !c.rail || s.parts.some(q => q.type === 'filt' && q !== f && q.claw === c.id)) continue;
       const P = { x: clawX(c) - 1, y: c.y - 1 }, d = Math.hypot(f.x - P.x, (f.y - P.y) * 1.5); if (d < bd) { bd = d; best = { ...P, claw: c.id }; }
     }
-    delete f.box; delete f.claw; if (best) { f.x = best.x; f.y = best.y; if (best.box) f.box = best.box; else f.claw = best.claw; }
+    delete f.box; delete f.claw; delete f.belt;
+    if (best) { f.x = best.x; f.y = best.y; if (best.box) f.box = best.box; else f.claw = best.claw; return; }
+    // 沒有箱子、夾子：貼到最近的輸送帶上
+    let bb = null, bdy = 1.6;
+    for (const b of s.parts) if (b.type === 'belt') { const P = filtBeltGeo({ ...f, belt: b.id }); if (P && Math.abs(P.y - f.y) < bdy) { bdy = Math.abs(P.y - f.y); bb = { b, y: P.y }; } }
+    if (bb) { f.belt = bb.b.id; f.y = bb.y; }
   }
-  // 篩選器決定這個東西往哪邊出去；null 就是留在箱子裡
-  function filtRoute(f, it) { const ok = kindMatch(it, f.kind || 'battery'), d = ok ? f.yes || 'left' : f.no || 'right'; return d === 'none' ? null : { d, ok }; }
+  // 裝在輸送帶上的篩選器：蓋住輸送帶上的一小段；符合的、其他的各自「放行」或「往下」掉出去
+  const FB_OUT = { pass: '放行', down: '往下' };
+  function filtBeltGeo(p) {
+    const s = st(), b = p.belt && sim.byId(s, p.belt), G = b && b.type === 'belt' && sim.geo(s, b, null); if (!G || Math.abs(G.x1 - G.x0) < 0.3) return null;
+    const cx = p.x + FILT_W / 2; if (cx < Math.min(G.x0, G.x1) || cx > Math.max(G.x0, G.x1)) return null;
+    const yl = sim.yAt(G, cx); if (!Number.isFinite(yl)) return null;
+    return { G, y: Math.round(yl - 0.5), cs: (cx - G.x0) / (G.x1 - G.x0) * G.L, cx, yl };
+  }
+  function tickBeltFilters(now) {
+    const s = st(), seen = S.fSeen || (S.fSeen = new Map()), fs = s.parts.filter(p => p.type === 'filt' && p.belt);
+    for (const p of fs) {
+      const P = filtBeltGeo(p); if (!P) { delete p.belt; store.dirty(); continue; }
+      if (p.y !== P.y) p.y = P.y;
+      if (p.off) continue;   // 關著：全部放行
+      for (const it of s.items) {
+        if (it.belt !== p.belt || it.claw || it._held) continue;
+        const q = seen.get(it.id); if (!q || q.belt !== p.belt || q.s === it.s || (q.s - P.cs) * (it.s - P.cs) > 0) continue;
+        const ok = kindMatch(it, p.kind || 'battery'), d = ok ? p.by || 'pass' : p.bn || 'down';
+        S.filtFx[p.id] = now; S.filtHit = ok ? p.id : null; fire('filt:pass', { p, it, ok });
+        if (d === 'down') { const yl = sim.yAt(P.G, P.cx); Object.assign(it, { belt: null, s: null, x: P.cx, y: yl + 0.9, vx: 0, vy: 1.5, _tp: 0.2 }); store.dirty(); }
+      }
+    }
+    seen.clear(); if (fs.length) for (const it of s.items) if (it.belt) seen.set(it.id, { belt: it.belt, s: it.s });
+  }
+  // 監測器的「容量開關」：箱子裡 ≥ N 個送「開」、少於 N 個送「關」（篩選器照著打開、關上）
+  function tickLevels() {
+    const s = st(), L = S.lvl || (S.lvl = {});
+    for (const m of s.parts) if (m.type === 'monitor' && m.when === 'lvl' && m.link) {
+      const c = sim.byId(s, m.link); if (!c || c.type !== 'box') continue;
+      const on = sim.boxCount(s, c) >= (m.n || 5), key = m.link + '|' + (m.n || 5), o = L[m.id];
+      if (!o || o.key !== key) { L[m.id] = { key, on }; for (const q of receivers(m)) if (q.type === 'filt' && q.off !== !on) { q.off = !on; store.dirty(); } continue; }
+      if (o.on !== on) { o.on = on; monSignal(m, null, on ? 'on' : 'off'); }
+    }
+  }
+  // 篩選器決定這個東西往哪邊出去；null 就是留在箱子裡（關著就都留著）
+  function filtRoute(f, it) { if (f.off) return null; const ok = kindMatch(it, f.kind || 'battery'), d = ok ? f.yes || 'left' : f.no || 'right'; return d === 'none' ? null : { d, ok }; }
 
   /* ---------- 成就燈塔：電池碰到就自己裝進去，燈塔亮起來，電池的「燈塔電量」慢慢用完 ----------
      燈塔電量（it.pow，0～1）跟任務進度無關；放在展示架上會慢慢充回來 */
@@ -1085,16 +1157,20 @@
   }
   // 掉出場外的脈波方塊：暫放在「完成」最上面，按「派送」再從派發點出來
   const lostCubes = () => store.state.lost || (store.state.lost = []);
-  function loseCube(it) {
-    removeItem(it, false);
+  function loseCube(it, quiet) {
+    removeItem(it, !!quiet);
+    if (S.sel && S.sel.id === it.id) S.sel = null;
     lostCubes().unshift({ id: it.id, cube: it.cube || { ms: 0, n: 0, titles: [] }, ...(powOf(it) < 1 ? { pow: powOf(it) } : {}), at: new Date().toISOString() });
-    fire('item:void', { it }); say('脈波方塊掉出場外了：暫放在「完成」最上面', 'warn'); store.dirty();
+    if (quiet) say('脈波方塊收到「完成」最上面');
+    else { fire('item:void', { it }); say('脈波方塊掉出場外了：暫放在「完成」最上面', 'warn'); }
+    S.whSig = null; store.dirty();
   }
   function sendCube(id) {
     const L = lostCubes(), c = L.find(x => x.id === id); if (!c) return;
-    const os = outlets(), o = os[0];
+    const os = outlets(), o = os.find(q => q.id === c.outlet) || os[0];
     let x, y, vx = 0;
-    if (o) { const E = sim.outletExit(o, false); x = E.x + Math.sign(E.vx) * 4; y = E.y + (E.vx ? 1.5 : 4); vx = E.vx; }
+    // 跟電池一樣從派發點的出口出來（方塊比較寬，側邊出口往外多推一點）
+    if (o) { const E = sim.outletExit(o, false); x = E.x + Math.sign(E.vx) * 3.5; y = E.y + (E.vx ? 0 : 0.6); vx = E.vx; }
     else { const g = st().grid, cam = st().camera; x = clamp(Math.round(cam.cx || g.cols / 2), 5, g.cols - 5); y = 4; }
     const it = { id: store.itemId(), kind: 'cube', task: null, sub: null, x, y, vx, vy: 0, belt: null, s: null, ejected: null, cube: c.cube, ...(c.pow != null ? { pow: c.pow } : {}) };
     st().items.push(it); store.state.lost = L.filter(x => x !== c);
@@ -1105,7 +1181,11 @@
     for (const c of lostCubes()) {
       const li = mk('li', 'task lost', null, { cube: c.id }), row = mk('div', 'strow');
       const pw = c.pow != null ? c.pow : 1;
-      row.append(mk('span', 'cg', pw > 0 ? '[&&&]' : '[...]'), mk('span', 'sl', `脈波方塊 · ${c.cube.n} 個任務${pw < 1 ? ` · 剩 ${Math.round(pw * 100)}%` : ''}`), mk('span', 'sv', durLong(c.cube.ms || 0)), mk('button', 'br sm', '派送', { act: 'cubeout', k: c.id }));
+      const os = outlets(), o = os.find(q => q.id === c.outlet) || os[0], go = mk('button', 'br sm', '派送', { act: 'cubeout', k: c.id });
+      if (!o) { go.disabled = true; go.title = '先放一個派發點'; }
+      const oc = os.length > 1 ? mk('button', 'oc', '→' + o.label, { act: 'cubeoc', k: c.id }) : null;
+      if (oc) { oc.title = `派發點 ${o.label}（點一下換）`; oc.setAttribute('aria-label', `派發點 ${o.label}，點一下換`); }
+      row.append(mk('span', 'cg', pw > 0 ? '[&&&]' : '[...]'), mk('span', 'sl', `脈波方塊 · ${c.cube.n} 個任務${pw < 1 ? ` · 剩 ${Math.round(pw * 100)}%` : ''}`), mk('span', 'sv', durLong(c.cube.ms || 0)), ...(oc ? [oc] : []), go);
       li.title = (c.cube.titles || []).join('、'); li.append(row); ul.append(li);
     }
   }
@@ -1337,23 +1417,19 @@
       mark(v?13:3,4,'┃',run?'mint':'graphite',run ? .84+.15*Math.cos(sec*5):.5,Y(w,Math.round(n*.18)),mid-bar/2,w,bar);
     }
     if(!it) rowAt(add,x+4,y+4,'[       ]','rain',.48,false);
-    if(run&&!reduced){
-      // 三道方形脈波。連續外移，逐圈淡出，不用亂碼蓋過中央的能量圖案。
-      const dot=Math.max(1,Math.round(n/76));
-      for(let i=0;i<3;i++){
-        const f=(sec*.62+i/3)%1, outer=Math.round(n*(.56+f*.31)), a=(1-f)*.78;
-        for(const sign of [-1,1]){
-          const pos=mid+sign*outer-dot/2;
-          for(let j=-6;j<=6;j++){
-            const q=mid+j*n/10-dot/2;
-            mark(8+j,sign>0?9:-1,'·',i===1?'violet':'mint',a,q,pos,dot,dot,false);
-            if(Math.abs(j)<5) for(const t of [-1,1])
-              mark(sign>0?18:-2,j+4,':','violet',a,pos,q+t*n/43,dot,dot,false);
-          }
-        }
-      }
+    if(run){
+      // 框外貼著一圈亂碼，一閃一閃（不往外擴散，才不會太大）
+      const ring=[];
+      for(let i=-2;i<FR_W+2;i++){ ring.push([x+i,y-1]); ring.push([x+i,y+FR_H]); }
+      for(let j=0;j<FR_H;j++){ for(const d of [-2,-1]) ring.push([x+d,y+j]); for(const d of [0,1]) ring.push([x+FR_W+d,y+j]); }
+      const T=['violet','mint','amethyst'], tick=reduced?0:Math.floor(now/90);
+      ring.forEach(([gx,gy],i)=>{
+        const h=hash01(i*7.13+tick*0.91);
+        if(reduced){ if(i%5===0) add(gx,gy,'·','violet',.45,false); return; }
+        if(h<.22) add(gx,gy,garbChar(i*11+tick,now),T[i%3],.35+.6*hash01(i*3.7+tick),false);
+      });
     }
-    if(it) addText(add,cx,y+FR_H+(run&&!reduced?4:0),run?'脈波 '+fmt(powOf(it)*cubeDur(it,p)*1000):'能量用完',run?'gold':'text',run ? .9:.5);
+    if(it) addText(add,cx,y+FR_H+1,run?'脈波 '+fmt(powOf(it)*cubeDur(it,p)*1000):'能量用完',run?'gold':'text',run ? .9:.5);
   }
   function frameInstall(p, it, now) {
     delete it.box; delete it.bt; delete it.fly; delete it._nf;
@@ -1494,7 +1570,7 @@
     }
     for (const q of s.parts) {
       if (q.type === 'rail') { if (x >= q.x && x < q.x + q.w && q.y >= y0 - 0.05) at(q.y, true); continue; }   // 平臺上面可以放東西
-      if (['belt', 'claw', 'text', 'det', 'axle', 'lift', 'portal', 'catapult', 'pad'].includes(q.type) || ((q.type === 'filt' || q.type === 'boost') && q.claw)) continue;
+      if (['belt', 'claw', 'text', 'det', 'axle', 'lift', 'portal', 'catapult', 'pad', 'cat', 'tree', 'pool', 'trash'].includes(q.type) || ((q.type === 'filt' || q.type === 'boost') && q.claw)) continue;
       if (q.type === 'box') { const G = sim.boxGeo(q, sim.boxCount(s, q)); if (x >= G.left && x <= G.right + 1 && G.top >= y0 - 0.05) at(G.top, true); continue; }
       if (q.type === 'beacon') { if (x >= q.x + 1 && x < q.x + BC_W - 1 && q.y + 1 >= y0 - 0.05) at(q.y + 1, true); continue; }
       const r = partRect(q); if (r && x >= r.x0 && x < r.x1 + 1 && r.y0 >= y0 - 0.05) at(r.y0, q.type === 'stand' || q.type === 'charger' || q.type === 'comb' || q.type === 'frame');
@@ -1516,7 +1592,7 @@
     }
     return best ? { it: best, top: by } : null;
   }
-  const clawOk = p => { const f = clawFilter(p); return it => !f || kindMatch(it, f.kind || 'battery'); };
+  const clawOk = p => { const f = clawFilter(p); return it => !f || (!f.off && kindMatch(it, f.kind || 'battery')); };
   // 從 y0 往下：最上面那個東西符合篩選器就夾它；下面是箱子就從箱子裡拿最早放進去的符合的
   function clawFind(p, hx, y0) {
     const s = st(), R = railOf(p); if (!R) return null;
@@ -1709,9 +1785,12 @@
     return p.rot ? { x0: p.x - 0.8, x1: p.x + 1.8, y0: p.y, y1: p.y + n } : { x0: p.x, x1: p.x + n, y0: p.y - 0.6, y1: p.y + 1.6 };
   }
   // 監測器接上去的位置：橫的在正上方（監測器底下的接點對準中間），直的貼在右邊
-  function detSlot(d) {
-    const n = detLen(d);
-    return d.rot ? { x: d.x + 1, y: d.y + Math.floor((n - 1) / 2) - 1 } : { x: d.x + Math.floor((n - 1) / 2) - 3, y: d.y - 3 };
+  // 監測器接上去的位置：看監測器的接點朝哪邊。橫的偵測模塊：朝下的在正上方、朝上的在正下方；
+  // 直的偵測模塊：朝左的貼在右邊、朝右的貼在左邊（舊的橫監測器也貼右邊）。對不上的方向就是 null
+  function detSlot(d, m) {
+    const n = detLen(d), r = (m && m.rot) || 0, mid = Math.floor((n - 1) / 2);
+    if (!d.rot) return r === 0 ? { x: d.x + mid - 3, y: d.y - 3 } : r === 2 ? { x: d.x + mid - 3, y: d.y + 1 } : null;
+    return r === 3 ? { x: d.x + 1, y: d.y + mid - 2 } : r === 1 ? { x: d.x - 3, y: d.y + mid - 2 } : r === 0 ? { x: d.x + 1, y: d.y + mid - 1 } : null;
   }
   function detCells(p, now, add) {
     const n = detLen(p), q = S.detFx[p.id] ? now - S.detFx[p.id] : 9999, hot = q < 360, busy = S.detIn[p.id] && S.detIn[p.id].size, m = detMon(p);
@@ -1754,7 +1833,7 @@
     const s = st(); let best = null, bd = 3.6;
     for (const d of s.parts) {
       if (d.type !== 'det' || s.parts.some(q => q.type === 'monitor' && q !== m && q.det === d.id)) continue;
-      const P = detSlot(d), dd = Math.hypot(m.x - P.x, (m.y - P.y) * 1.5); if (dd < bd) { bd = dd; best = { ...P, det: d.id }; }
+      const P = detSlot(d, m); if (!P) continue; const dd = Math.hypot(m.x - P.x, (m.y - P.y) * 1.5); if (dd < bd) { bd = dd; best = { ...P, det: d.id }; }
     }
     delete m.det; if (best) { m.x = best.x; m.y = best.y; m.det = best.det; }
   }
@@ -1791,7 +1870,7 @@
     }
     for (const m of s.parts) if (m.type === 'monitor' && m.det) {
       const d = sim.byId(s, m.det); if (!d || d.type !== 'det') { delete m.det; continue; }
-      const P = detSlot(d); if (P.x !== m.x || P.y !== m.y) { m.x = P.x; m.y = P.y; store.dirty(); }
+      const P = detSlot(d, m); if (!P) { delete m.det; store.dirty(); continue; } if (P.x !== m.x || P.y !== m.y) { m.x = P.x; m.y = P.y; store.dirty(); }
     }
     for (const t of s.parts) if (t.type === 'text' && t.mon) {
       const m = sim.byId(s, t.mon); if (!m || m.type !== 'monitor') { delete t.mon; delete t.dx; delete t.dy; continue; }
@@ -1975,6 +2054,575 @@
     }
   }
 
+  /* ---------- 震框機：貼著地圖最外框，震的時候亂碼沿著外框往兩邊擴散 ---------- */
+  const SHK_W = 5, SHK_H = 3, SHK_R = [[15, '近'], [30, '中'], [60, '遠'], [0, '一整圈']];
+  // 貼著哪一面牆：左 l、右 r、上 t、下 b（下面是虛空上緣）；沒貼著就是 null
+  function shkSide(p) {
+    const g = st().grid;
+    if (p.x <= 0) return 'l';
+    if (p.x + SHK_W - 1 >= g.cols - 1) return 'r';
+    if (p.y <= 0) return 't';
+    if (p.y + SHK_H - 1 >= g.rows - 4) return 'b';
+    return null;
+  }
+  // 拖到離牆 3 格以內就貼上去
+  function snapShk(p) {
+    const g = st().grid, was = shkSide(p);
+    const d = [[p.x, 'l'], [g.cols - 1 - (p.x + SHK_W - 1), 'r'], [p.y, 't'], [g.rows - 4 - (p.y + SHK_H - 1), 'b']].sort((a, b) => a[0] - b[0])[0];
+    if (d[0] > 3) return;
+    if (d[1] === 'l') p.x = 0; else if (d[1] === 'r') p.x = g.cols - SHK_W; else if (d[1] === 't') p.y = 0; else p.y = g.rows - 4 - SHK_H + 1;
+    if (!was) { fire('part:snap', { p }); say(`${pname(p)} 貼上外框了`); }
+    shkPulse(p, false);
+  }
+  // 外框一圈的格子（在世界外面一格）：上 → 右 → 下 → 左，順時針
+  function ringLen() { const g = st().grid; return 2 * (g.cols + 1) + 2 * (g.rows + 1); }
+  function ringAt(s) {
+    const g = st().grid, W = g.cols + 1, H = g.rows + 1, L = ringLen();
+    s = ((Math.round(s) % L) + L) % L;
+    if (s < W) return { x: -1 + s, y: -1, o: [0, -1] };
+    s -= W; if (s < H) return { x: g.cols, y: -1 + s, o: [1, 0] };
+    s -= H; if (s < W) return { x: g.cols - s, y: g.rows, o: [0, 1] };
+    s -= W; return { x: -1, y: g.rows - s, o: [-1, 0] };
+  }
+  function ringPos(p, side) {
+    const g = st().grid, W = g.cols + 1, H = g.rows + 1;
+    if (side === 't') return p.x + 2 + 1;
+    if (side === 'r') return W + p.y + 1 + 1;
+    if (side === 'b') return W + H + (g.cols - (p.x + 2));
+    return W + H + W + (g.rows - (p.y + 1));
+  }
+  const shkPulses = () => S.shk || (S.shk = []);
+  // 震一下；loud：手動、訊號、效果生成器觸發的（有聲音、比較亮）；chain：順便觸發連著的效果生成器
+  function shkPulse(p, loud, chain) {
+    const side = shkSide(p); if (!side) return false;
+    const now = performance.now(), R = p.range === 0 ? Math.ceil(ringLen() / 2) : p.range || 30;
+    shkPulses().push({ id: p.id, s0: ringPos(p, side), t0: now, R, k: loud ? 1 : 0.55, seed: Math.floor(Math.random() * 1e4) });
+    S.shkFx = S.shkFx || {}; S.shkFx[p.id] = now; p._t = now;
+    if (loud) fire('shk:pulse', { p });
+    if (chain && !S.shkGuard) { S.shkGuard = true; try { for (const id of p.fx || []) { const q = sim.byId(st(), id); if (q && q.type === 'fx') triggerFx(q); } } finally { S.shkGuard = false; } }
+    return true;
+  }
+  // 效果生成器放出來時，連著它的震框機都震一下
+  function shkFromFx(q) {
+    if (S.shkGuard) return;
+    S.shkGuard = true;
+    try { for (const p of st().parts) if (p.type === 'shk' && (p.fx || []).includes(q.id)) shkPulse(p, true, false); } finally { S.shkGuard = false; }
+  }
+  function tickShakers(now) {
+    for (const p of st().parts) if (p.type === 'shk' && (p.mode || 'auto') === 'auto' && shkSide(p) && now - (p._t || 0) > 4200) shkPulse(p, false);
+    if (S.shk && S.shk.length) S.shk = S.shk.filter(q => now - q.t0 < 1400 + (q.R / 42) * 1000);
+  }
+  function drawShakeEdge(now) {
+    const L = shkPulses(); if (!L.length) return;
+    const tot = ringLen(), V = 42, BAND = 7, hit = new Map();
+    for (const q of L) {
+      const a = (now - q.t0) / 1000, front = reduced ? q.R : a * V, R = Math.min(q.R, Math.floor(tot / 2));
+      for (let ds = -R; ds <= R; ds++) {
+        const d = Math.abs(ds); if (d > front) continue;
+        const behind = front - d;                       // 波前剛過去的格子最亮，後面慢慢只剩零星閃爍
+        let k = q.k * (1 - d / (R + 1)) * (behind < BAND ? 1 : Math.max(0, 1 - (behind - BAND) / 30) * 0.45);
+        if (reduced) k = q.k * (1 - d / (R + 1)) * Math.max(0, 1 - a / 0.6) * 0.6;
+        if (behind >= BAND && hash01(ds * 7.3 + q.seed + Math.floor(now / 70)) > 0.35) continue;
+        if (k < 0.04) continue;
+        const key = Math.round(q.s0 + ds); const o = hit.get(key);
+        if (!o || o.k < k) hit.set(key, { k, d, seed: q.seed, behind });
+      }
+    }
+    for (const [s, h] of hit) {
+      const c = ringAt(s), i = s * 13 + h.seed;
+      const ch = reduced ? '·' : garbChar(i, now);
+      put(c.x, c.y, ch, h.behind < 2 ? 'hi' : h.d % 3 ? 'violet' : 'mint', h.k, 1, false);
+      // 往外再多一層，比較暗、比較稀
+      if (h.behind < BAND && hash01(i * 1.7 + Math.floor(now / 90)) < 0.55) put(c.x + c.o[0], c.y + c.o[1], reduced ? '·' : garbChar(i + 5, now), 'amethyst', h.k * 0.5, 1, false);
+    }
+  }
+  function shkCells(p, now, add) {
+    const side = shkSide(p), fx = S.shkFx && S.shkFx[p.id] != null ? now - S.shkFx[p.id] : 9999, hot = fx < 300 && !reduced;
+    const edge = side ? (hot ? 'hi' : 'violet') : 'rain', x1 = p.x + SHK_W - 1, y1 = p.y + SHK_H - 1, j = hot ? (Math.floor(now / 40) % 2 ? 1 : -1) : 0;
+    const box = (x, y, ch) => add(x, y, ch, edge, 0.9, true);
+    box(p.x, p.y, '┌'); box(x1, p.y, '┐'); box(p.x, y1, '└'); box(x1, y1, '┘');
+    for (let x = p.x + 1; x < x1; x++) { box(x, p.y, '─'); box(x, y1, '─'); }
+    box(p.x, p.y + 1, '│'); box(x1, p.y + 1, '│');
+    // 中間：沒貼著是「?」，貼著是震動線，震的時候亂碼
+    for (let k = 1; k < SHK_W - 1; k++) add(p.x + k, p.y + 1, !side ? (k === 2 ? '?' : ' ') : hot ? garbChar(k + p.x, now) : '≋', side ? (hot ? 'mint' : 'amethyst') : 'yellow', 0.9);
+    // 貼著牆的那一面畫成夾子
+    if (side === 'l') for (let y = p.y; y <= y1; y++) add(p.x, y, '▐', 'steel', 0.95, true);
+    if (side === 'r') for (let y = p.y; y <= y1; y++) add(x1, y, '▌', 'steel', 0.95, true);
+    if (side === 't') for (let x = p.x; x <= x1; x++) add(x, p.y, '▄', 'steel', 0.95, true);
+    if (side === 'b') for (let x = p.x; x <= x1; x++) add(x, y1, '▀', 'steel', 0.95, true);
+    if (j && side) for (const c of [[p.x - 1, p.y + 1], [x1 + 1, p.y + 1]]) add(c[0], c[1], j > 0 ? '(' : ')', 'violet', 0.5);
+  }
+  // 震框機和效果生成器之間的連線：選到其中一個、或正在連接時才畫
+  function drawShkLinks() {
+    const s = st(), sel = S.sel && S.sel.kind === 'part' ? S.sel.id : null, hov = S.hover, L = S.shkLink && S.shkLink.from;
+    for (const p of s.parts) if (p.type === 'shk') for (const id of p.fx || []) {
+      const q = sim.byId(s, id); if (!q) continue;
+      if (![p.id, q.id].some(x => x === sel || x === hov || x === L)) continue;
+      const a = { x: p.x + SHK_W / 2, y: p.y + 1 }, r = partRect(q), b = { x: (r.x0 + r.x1 + 1) / 2, y: (r.y0 + r.y1) / 2 };
+      const n = Math.max(2, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y) * 2) / 2));
+      for (let i = 1; i < n; i++) { const f = i / n; put(Math.floor(a.x + (b.x - a.x) * f), Math.floor(a.y + (b.y - a.y) * f), '·', 'violet', 0.6, 1, false); }
+    }
+  }
+  // 連接模式：點效果生成器（或從效果生成器點震框機）就接上／拆掉，可以一直點，Esc 或按「完成」結束
+  function shkLinkClick(h) {
+    const s = st(), from = sim.byId(s, S.shkLink.from); if (!from) { S.shkLink = null; return true; }
+    if (!h || h.kind !== 'part' || h.p === from) { S.shkLink = null; S.inSig = ''; say('結束連接'); return true; }
+    const want = from.type === 'shk' ? 'fx' : 'shk';
+    if (h.p.type !== want) { say(want === 'fx' ? '要點效果生成器（Esc 結束）' : '要點震框機（Esc 結束）', 'warn'); return true; }
+    const shk = from.type === 'shk' ? from : h.p, fxp = from.type === 'shk' ? h.p : from;
+    shk.fx = shk.fx || [];
+    const on = !shk.fx.includes(fxp.id);
+    if (on) shk.fx.push(fxp.id); else shk.fx = shk.fx.filter(x => x !== fxp.id);
+    store.dirty(); S.inSig = ''; fire(on ? 'belt:connect' : 'clock:unlink', {});
+    say(`${pname(shk)} ${on ? '接上' : '拆掉'} ${pname(fxp)}`);
+    return true;
+  }
+
+  /* ---------- 生活：貓咪、樹、泳池；垃圾桶、工作站、全域控制器 ---------- */
+  const NEWT = ['cat', 'tree', 'pool', 'trash', 'ws', 'focus', 'shk', 'kit'];
+  const WS_W = 14, WS_H = 4, FC_W = 5, FC_H = 3, TB_W = 5, CAT_W = 7;
+  Object.assign(WS.TONE, { leaf1: [79, 154, 74], leaf2: [95, 174, 85], leaf3: [134, 200, 108], leafy: [210, 211, 90], wood: [154, 122, 90], woodd: [125, 98, 72], grass: [95, 122, 76], water: [70, 140, 200] });
+  // 樹：小、中（滑過去時）、大。每一格記住相對樹幹底部（p.x, p.y）的位置；地面那一列就是 p.y
+  const TREE_SM = ['    &@%&@', ' %&@&%@&%@&%', '&@%&@\\|/%&@%&', ' &%  \\|__&@%', '      |', ' _.,_/|\\_,._'];
+  const TREE_MD = ['      %&@&%@&%@', '    &@%&@&%@&%@&%', '   %&@&%@&%&@%&@%&', '     &@%&\\||/%@&', '          ||__%&@%&@%', ' &@%&@%&\\\\||  &@%&@', '%&@%&@%   ||', '          ||', '   _.,_._/||\\_.,_._'];
+  const LEAF_T = ['leaf1', 'leaf2', 'leaf2', 'leaf3', 'leaf1', 'leafy'];
+  function treeFrom(rows, trunk) {
+    const out = [], g = rows.length - 1;
+    rows.forEach((r, y) => [...r].forEach((ch, x) => {
+      if (ch === ' ') return;
+      const leaf = '&@%*#o'.includes(ch), dy = y - g;
+      out.push({ dx: x - trunk, dy, ch, tone: leaf ? LEAF_T[Math.floor(hash01(x * 7.1 + y * 13.3) * LEAF_T.length)] : y === g ? (ch === '_' || ch === '.' || ch === ',' ? 'grass' : 'woodd') : 'wood', leaf });
+    }));
+    return out;
+  }
+  // 大樹：照個人網站那棵的長法（樹幹、往兩邊伸的樹枝、一團團的葉子），縮小成大約 40×17
+  function treeBig() {
+    const W = 40, H = 17, CX = 20, GR = H - 1, ch = Array.from({ length: H }, () => Array(W).fill(null));
+    let seed = 1116; const r = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const set = (x, y, c, tone, leaf) => { if (x >= 0 && x < W && y >= 0 && y < H) ch[y][x] = { c, tone, leaf }; };
+    const empty = (x, y) => x >= 0 && x < W && y >= 0 && y < H && !ch[y][x];
+    for (let x = 6; x <= 33; x++) { const q = r(); set(x, GR, q < 0.12 ? ',' : q < 0.2 ? '.' : '_', 'grass'); if (r() < 0.07) set(x, GR - 1, r() < 0.5 ? "'" : ',', 'grass'); }
+    const T = 10, trunk = [], ph = r() * Math.PI;
+    for (let i = 0; i <= T; i++) trunk.push(CX + Math.round(Math.sin(i * 0.22 + ph) * 1.1 - Math.sin(ph) * 1.1));
+    for (let i = 0; i <= T; i++) {
+      const y = GR - 1 - i, x = trunk[i], dx = i ? x - trunk[i - 1] : 0, c = dx > 0 ? '/' : dx < 0 ? '\\' : '|', w = i < 3 ? 3 : i < 7 ? 2 : 1, x0 = w === 1 ? x : x - 1;
+      for (let k = 0; k < w; k++) set(x0 + k, y, c, k === 0 && w > 1 ? 'woodd' : 'wood');
+    }
+    set(trunk[0] - 2, GR - 1, '/', 'woodd'); set(trunk[0] + 2, GR - 1, '\\', 'woodd');
+    const tips = [];
+    for (const [i, dir, len, every] of [[3, -1, 8, 3], [4, 1, 8, 3], [6, -1, 6, 3], [7, 1, 6, 3], [8, -1, 4, 2], [9, 1, 4, 2]]) {
+      let x = trunk[i] + dir * (i < 7 ? 1 : 0), y = GR - 1 - i;
+      for (let k = 1; k <= len; k++) { x += dir; if (k % every === 0) { y--; set(x, y, dir > 0 ? '/' : '\\', 'wood'); } else set(x, y, '_', 'wood'); }
+      tips.push([x, y, dir]);
+    }
+    const SH = [0.85, 1, 0.95, 0.75, 0.45];
+    const pad = (cx, cy, pw, ph_) => {
+      for (let rr = 0; rr < ph_; rr++) { const w = Math.round(pw * SH[rr] + (r() - 0.5) * 2); for (let dc = -w; dc <= w; dc++) { if (Math.abs(dc) > w - 2 && r() < 0.35) continue; if (r() < 0.94 && empty(cx + dc, cy - rr)) set(cx + dc, cy - rr, '&&&%%@@*#o'[Math.floor(r() * 10)], LEAF_T[Math.floor(r() * LEAF_T.length)], true); } }
+      for (let dc = -pw + 2; dc <= pw - 2; dc++) if (r() < 0.2 && empty(cx + dc, cy + 1)) set(cx + dc, cy + 1, '&%@'[Math.floor(r() * 3)], LEAF_T[Math.floor(r() * LEAF_T.length)], true);
+    };
+    pad(trunk[T], GR - 1 - T, 7, 4);
+    const PW = [7, 7, 6, 6, 4, 4], PH = [3, 3, 3, 3, 2, 2];
+    for (let n = tips.length - 1; n >= 0; n--) { const [x, y, dir] = tips[n]; pad(x - dir * 2, y, PW[n], PH[n]); }
+    const out = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = ch[y][x]; if (c) out.push({ dx: x - trunk[0], dy: y - GR, ch: c.c, tone: c.tone, leaf: !!c.leaf }); }
+    return out;
+  }
+  const TREES = { sm: treeFrom(TREE_SM, 6), md: treeFrom(TREE_MD, 10), lg: treeBig() };
+  const TREE_BOX = Object.fromEntries(Object.entries(TREES).map(([k, L]) => [k, { x0: Math.min(...L.map(c => c.dx)), x1: Math.max(...L.map(c => c.dx)), y0: Math.min(...L.map(c => c.dy)) }]));
+  const treeKey = p => (p.big ? 'lg' : S.hover === p.id && p.hv !== false ? 'md' : 'sm');
+  const catC = p => (S.cats || (S.cats = {}))[p.id];
+  function nRect(p) {
+    if (p.type === 'shk') return { x0: p.x, x1: p.x + SHK_W - 1, y0: p.y, y1: p.y + SHK_H - 1 };
+    if (p.type === 'kit') return { x0: p.x, x1: p.x + (p.len || 12), y0: p.y, y1: p.y + 1 };
+    if (p.type === 'cat') return { x0: p.x, x1: p.x + CAT_W - 1, y0: p.y, y1: p.y + 2 };
+    if (p.type === 'tree') { const B = TREE_BOX[treeKey(p)]; return { x0: p.x + B.x0, x1: p.x + B.x1, y0: p.y + B.y0, y1: p.y }; }
+    if (p.type === 'pool') return { x0: p.x, x1: p.x + (p.w || 16) - 1, y0: p.y, y1: p.y + (p.h || 4) - 1 };
+    if (p.type === 'trash') return p.belt ? { x0: p.x, x1: p.x + TB_W - 1, y0: p.y, y1: p.y } : { x0: p.x, x1: p.x + TB_W - 1, y0: p.y, y1: p.y + 2 };
+    if (p.type === 'ws') return { x0: p.x, x1: p.x + WS_W - 1, y0: p.y, y1: p.y + WS_H - 1 };
+    return { x0: p.x, x1: p.x + FC_W - 1, y0: p.y, y1: p.y + FC_H - 1 };
+  }
+  function clampNew(p) {
+    const g = st().grid;
+    if (p.type === 'pool') { p.w = clamp(p.w || 16, 8, 48); p.h = clamp(p.h || 4, 3, 12); p.fish = clamp(p.fish ?? 1, 0, 2); }
+    if (p.type === 'tree') { const B = TREE_BOX.lg; p.x = clamp(p.x, -B.x0, g.cols - 1 - B.x1); p.y = clamp(p.y, -B.y0, g.rows - 4); return; }
+    const r = nRect(p), w = r.x1 - r.x0, h = r.y1 - r.y0;
+    p.x = clamp(p.x, 0, g.cols - 1 - w); p.y = clamp(p.y, 0, g.rows - 4 - h);
+  }
+
+  /* 樹：大小切換時，不一樣的格子從樹幹底部往外依序亂碼換過去 */
+  function treeCells(p, now, add) {
+    const T = (S.treeT || (S.treeT = {})), key = treeKey(p);
+    let tr = T[p.id];
+    if (!tr) tr = T[p.id] = { key, prev: key, t0: 0 };
+    if (tr.key !== key) { tr.prev = tr.key; tr.key = key; tr.t0 = now; if ((key === 'lg') !== (tr.prev === 'lg')) fire('tree:grow', { on: key === 'lg' }); }
+    const cur = new Map(TREES[key].map(c => [c.dx + ',' + c.dy, c])), old = new Map(TREES[tr.prev].map(c => [c.dx + ',' + c.dy, c]));
+    const age = reduced ? 1e9 : now - tr.t0, keys = new Set([...cur.keys(), ...old.keys()]), sway = !reduced && key === 'lg';
+    for (const k of keys) {
+      const a = cur.get(k), b = old.get(k), c = a || b, d = Math.hypot(c.dx, c.dy * 2) * 22, i = c.dx * 31 + c.dy * 7;
+      let show = age < d ? b : a;
+      if (!show && age > d + 140) continue;
+      if (age >= d && age < d + 140 && (!a || !b || a.ch !== b.ch)) { add(p.x + c.dx, p.y + c.dy, garbChar(i + p.x, now), (a || b).tone, 0.7); continue; }
+      if (!show) continue;
+      let ch = show.ch;
+      if (sway && show.leaf && hash01(i * 3.3 + Math.floor(now / 1400)) < 0.025) ch = '&%@*'[Math.floor(hash01(i + Math.floor(now / 700)) * 4)];
+      add(p.x + show.dx, p.y + show.dy, ch, show.tone, show.leaf ? 0.88 : 0.95, !show.leaf);
+    }
+    // 大樹偶爾掉一片葉子，飄下來落到地上
+    if (key === 'lg' && !reduced) for (let n = 0; n < 2; n++) {
+      const per = 5200, t = (now + n * 2600 + hashStr(p.id) * 13) % per, cyc = Math.floor((now + n * 2600 + hashStr(p.id) * 13) / per);
+      const L = TREES.lg.filter(c => c.leaf), c = L[Math.floor(hash01(cyc * 9.7 + n) * L.length)], f = t / per;
+      const y = c.dy + f * (-c.dy + 0.2), x = c.dx + Math.sin(f * 9 + n) * 1.4 + f * 2;
+      if (y < -0.2) add(Math.round(p.x + x), Math.round(p.y + y), f < 0.5 ? ',' : '`', 'leafy', 0.75 - f * 0.4);
+    }
+  }
+
+  /* 泳池：水面有波紋，魚游來游去（只是好看） */
+  function poolCells(p, now, add) {
+    const w = p.w || 16, h = p.h || 4, t = now / 1000, x1 = p.x + w - 1, y1 = p.y + h - 1;
+    for (let y = p.y; y < y1; y++) { add(p.x, y, '│', 'steel', 0.8, true); add(x1, y, '│', 'steel', 0.8, true); }
+    add(p.x, y1, '└', 'steel', 0.8, true); add(x1, y1, '┘', 'steel', 0.8, true);
+    for (let x = p.x + 1; x < x1; x++) add(x, y1, '─', 'steel', 0.8, true);
+    for (let x = p.x + 1; x < x1; x++) {
+      const v = reduced ? 0 : Math.sin(x * 0.7 + t * 2.1) + Math.sin(x * 0.31 - t * 1.3);
+      add(x, p.y, v > 0.9 ? '≈' : v > -0.4 ? '~' : '-', 'water', 0.8);
+      for (let y = p.y + 1; y < y1; y++) if (hash01(x * 3.7 + y * 11.1) < 0.12) add(x, y, '.', 'water', 0.35);
+    }
+    const seed = hashStr(p.id);
+    for (let i = 0; i < (p.fish ?? 1); i++) {
+      const sp = 0.23 + i * 0.07, ph = seed * 0.37 + i * 2.4, u = 0.5 + 0.5 * Math.sin(t * sp + ph), dir = Math.cos(t * sp + ph) >= 0 ? 1 : -1;
+      const rows = Math.max(1, h - 2), fy = p.y + 1 + ((i + Math.floor(hash01(seed + i) * rows)) % rows);
+      const fx = Math.round(p.x + 1 + u * Math.max(0, w - 5));
+      const body = dir > 0 ? '><>' : '<><';
+      [...body].forEach((c, k) => add(fx + k, fy, c, i ? 'yellow' : 'mineral', 0.95, true));
+      // 偶爾冒一顆泡泡
+      const bt = (t * 0.8 + i * 1.7 + seed) % 3;
+      if (!reduced && bt < 1.2 && h > 3) { const by = Math.round(fy - bt * 1.5); if (by > p.y) add(fx + (dir > 0 ? 3 : -1), by, bt < 0.6 ? '°' : 'o', 'water', 0.6); }
+    }
+  }
+
+  /* 垃圾桶：碰到的東西跟掉進虛空一樣（電池回任務清單、方塊回「完成」、石頭消失） */
+  function trashCells(p, now, add) {
+    const fx = S.trashFx && S.trashFx[p.id] != null ? now - S.trashFx[p.id] : 9999, open = fx < 420;
+    if (p.belt) {
+      add(p.x, p.y, '╞', 'red', 0.85, true); add(p.x + TB_W - 1, p.y, '╡', 'red', 0.85, true);
+      for (let k = 1; k < TB_W - 1; k++) add(p.x + k, p.y, open && !reduced ? garbChar(k + p.x, now) : '▼', 'red', open ? 1 : 0.75, true);
+      return;
+    }
+    const lid = open ? '/   \\' : '_____';
+    [...lid].forEach((c, k) => add(p.x + k, p.y, c, 'steel', 0.9, true));
+    add(p.x, p.y + 1, '│', 'steel', 0.85, true); add(p.x + 4, p.y + 1, '│', 'steel', 0.85, true);
+    for (let k = 1; k < 4; k++) add(p.x + k, p.y + 1, open && !reduced ? garbChar(k * 5 + p.x, now) : ':', open ? 'red' : 'graphite', 0.8);
+    add(p.x, p.y + 2, '╰', 'steel', 0.85, true); add(p.x + 4, p.y + 2, '╯', 'steel', 0.85, true);
+    for (let k = 1; k < 4; k++) add(p.x + k, p.y + 2, '─', 'steel', 0.85, true);
+  }
+  function snapTrash(p) {
+    const s = st(); let best = null, bd = 1.7;
+    for (const b of s.parts) if (b.type === 'belt') {
+      const G = sim.geo(s, b, null); if (!G) continue;
+      const cx = p.x + TB_W / 2; if (cx < Math.min(G.x0, G.x1) + 1 || cx > Math.max(G.x0, G.x1) - 1) continue;
+      const y = Math.round(sim.yAt(G, cx) - 0.5), d = Math.abs(y - p.y); if (d < bd) { bd = d; best = { b, y }; }
+    }
+    if (best) { const was = p.belt; p.belt = best.b.id; p.y = best.y; if (was !== p.belt) { fire('part:snap', { p }); say('垃圾桶裝在輸送帶上：經過的東西都會被丟掉'); } }
+    else delete p.belt;
+  }
+  function tickTrash(now, gm) {
+    const s = st(), bins = s.parts.filter(p => p.type === 'trash'); if (!bins.length) return;
+    for (const p of bins) {
+      if (p.belt) { const G = gm.m.get(p.belt); if (!G) { delete p.belt; store.dirty(); } else { const y = Math.round(sim.yAt(G, p.x + TB_W / 2) - 0.5); if (y !== p.y) p.y = y; } }
+      const r = nRect(p);
+      for (const it of s.items.slice()) {
+        if (it.box || it.claw || it.beacon || it.comb || it.frame || it.lift || it._held || it.stand || it.wait > 0) continue;
+        let x = it.x, y = it.y;
+        if (it.belt) { const G = gm.m.get(it.belt); if (!G) continue; const P = sim.posOn(G, it.s); x = P.x; y = P.y; }
+        if (x == null || y == null) continue;
+        if (x >= r.x0 - 0.2 && x <= r.x1 + 1.2 && y >= r.y0 - 0.1 && y <= r.y1 + 1.4) {
+          if (!s.items.includes(it)) continue;
+          S.trashFx = S.trashFx || {}; S.trashFx[p.id] = now; fire('trash:eat', { p, it });
+          if (!it.belt) { it.y = Math.min(y, r.y0 + 1); it.vy = 0; it.vx = 0; }
+          S.noFall = true; try { ev.void(it); } finally { S.noFall = false; }
+        }
+      }
+    }
+  }
+
+  /* 工作站：大按鈕。左鍵執行（照設定新增任務），右鍵打開設定 */
+  const WS_DUE = [['none', '不設'], ['h', '幾小時後'], ['d', '幾天後']];
+  const wsCfg = p => (p.cfg || (p.cfg = { mode: 'all', dup: 'num', cool: 0, send: false, tpl: [{ title: '工作 {n}', pri: 0, due: 'none', dn: 1, auto: false, subs: '', sm: 'all', sk: 1 }] }));
+  function fillTitle(t, p, n) {
+    const d = new Date(), z = v => String(v).padStart(2, '0');
+    return String(t || '').replace(/\{n\}/g, n).replace(/\{date\}/g, `${d.getMonth() + 1}/${d.getDate()}`).replace(/\{time\}/g, `${z(d.getHours())}:${z(d.getMinutes())}`).replace(/\{wd\}/g, '日一二三四五六'[d.getDay()]).replace(/\{name\}/g, p.name || '工作站');
+  }
+  function runWs(p, quiet) {
+    const c = wsCfg(p), now = Date.now();
+    if (c.cool && now - (p.at || 0) < c.cool * 1000) { if (!quiet) say(`${pname(p)} 冷卻中，還有 ${Math.ceil((c.cool * 1000 - (now - (p.at || 0))) / 1000)} 秒`, 'warn'); return false; }
+    const tpl = (c.tpl || []).filter(t => String(t.title || '').trim());
+    if (!tpl.length) { if (!quiet) say(`${pname(p)} 還沒有設定任務（右鍵設定）`, 'warn'); return false; }
+    const n = (p.count || 0) + 1, pick = c.mode === 'one' ? [tpl[(p.rot || 0) % tpl.length]] : c.mode === 'rand' ? [tpl[Math.floor(Math.random() * tpl.length)]] : tpl;
+    let made = 0, merged = 0;
+    for (const t of pick) {
+      let title = fillTitle(t.title, p, n).trim(); if (!title) continue;
+      let r = store.addTask(title, t.pri || 0);
+      if (r.status === 'exists') {
+        if (c.dup === 'skip') continue;
+        if (c.dup === 'num') { let k = 2, r2; while ((r2 = store.addTask(`${title} (${k})`, t.pri || 0)).status === 'exists') k++; r = r2; }
+      }
+      if (r.status === 'empty' || !r.task) continue;
+      const task = r.task;
+      let subs = String(t.subs || '').split(/[\n,，、]/).map(x => fillTitle(x, p, n).trim()).filter(Boolean);
+      if (t.sm === 'rand') { subs = subs.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).slice(0, clamp(t.sk || 1, 1, subs.length)).map(v => v[1]); }
+      else if (t.sm === 'rot' && subs.length) { const k = clamp(t.sk || 1, 1, subs.length), o = ((t._r || 0) * k) % subs.length; subs = Array.from({ length: k }, (_, i) => subs[(o + i) % subs.length]); t._r = (t._r || 0) + 1; }
+      const ns = subs.length ? store.addSubs(task, subs, t.pri || 0) : 0;
+      if (r.status === 'created') {
+        task.pri = t.pri || 0; task.auto = !!t.auto; task.ws = p.id;
+        if (t.due === 'h' || t.due === 'd') task.due = new Date(now + clamp(+t.dn || 1, 1, 999) * (t.due === 'h' ? 3600e3 : 86400e3)).toISOString();
+        fire('task:create', { task }); S.open.add(task.id); made++;
+        if (c.send) dispatchBattery(task, true);
+      } else if (ns) { merged++; fire('sub:create', { task, n: ns }); }
+    }
+    p.count = n; p.at = now; p.rot = (p.rot || 0) + 1; S.wsFx = S.wsFx || {}; S.wsFx[p.id] = performance.now();
+    store.dirty(); S.whSig = null; fire('ws:run', { p });
+    if (!quiet) say(made || merged ? `${pname(p)}：+${made} 任務${merged ? ` · ${merged} 個合併子任務` : ''}` : `${pname(p)}：同名任務還在，跳過`, made || merged ? 'ok' : 'warn');
+    return true;
+  }
+  function wsCells(p, now, add) {
+    const fx = S.wsFx && S.wsFx[p.id] != null ? now - S.wsFx[p.id] : 9999, hot = fx < 500, dn = fx < 160 ? 1 : 0, edge = hot ? 'gold' : 'steel';
+    const x1 = p.x + WS_W - 1, y0 = p.y + dn, y1 = p.y + WS_H - 1;
+    add(p.x, y0, '┌', edge, 0.9, true); add(x1, y0, '┐', edge, 0.9, true); add(p.x, y1, '└', edge, 0.9, true); add(x1, y1, '┘', edge, 0.9, true);
+    for (let x = p.x + 1; x < x1; x++) { add(x, y0, '─', edge, 0.9, true); add(x, y1, dn ? '─' : '═', edge, 0.9, true); }
+    for (let y = y0 + 1; y < y1; y++) { add(p.x, y, '│', edge, 0.9, true); add(x1, y, '│', edge, 0.9, true); }
+    const name = short(p.name || '工作站', 5);
+    addText((x, y, ch, tone, k, m, w) => { const c = add(x, y, hot && !reduced && hash01(x * 3 + Math.floor(now / 50)) < 0.5 * (1 - fx / 500) ? garbChar(x, now) : ch, tone, k, true, w); return c; }, p.x + WS_W / 2, y0 + 1, name, hot ? 'gold' : 'hi', 0.95);
+    if (y0 + 2 < y1) { const t = `▶ ${p.count || 0}`; addText(add, p.x + WS_W / 2, y0 + 2, t, hot ? 'gold' : 'mint', 0.85); }
+  }
+
+  /* 全域控制器：專注模式。開著的時候整個畫面變得很暗、音效關掉（音樂還在），只看得到時鐘、充電座和它自己 */
+  const focusOn = () => st().parts.some(p => p.type === 'focus' && p.on);
+  function syncFocus() {
+    const on = focusOn();
+    if (on) WS.audio.sfxOn = false;
+    if (on === !!S.focus) return;
+    S.focus = on; S.focusT0 = performance.now();
+    if (!on) WS.audio.sfxOn = store.state.settings.sfx;
+    document.body.classList.toggle('focus', on); if (S.pvBtn && !S.pvBtn.matches(':hover') && $('tprev')) { $('tprev').hidden = true; S.pvBtn = null; }
+  }
+  function setFocus(p, on) {
+    const was = focusOn();
+    if (on && !was) fire('focus:on');
+    p.on = on; store.dirty(); syncFocus();
+    if (!on && was && !focusOn()) fire('focus:off');
+    if (focusOn() !== was) say(focusOn() ? '專注模式：其他東西先暗下來，音效關掉' : '專注模式結束');
+  }
+  function focusCells(p, now, add) {
+    const on = !!p.on, edge = on ? 'mint' : 'steel', x1 = p.x + FC_W - 1, y1 = p.y + FC_H - 1;
+    add(p.x, p.y, '╔', edge, 0.9, true); add(x1, p.y, '╗', edge, 0.9, true); add(p.x, y1, '╚', edge, 0.9, true); add(x1, y1, '╝', edge, 0.9, true);
+    for (let x = p.x + 1; x < x1; x++) { add(x, p.y, '═', edge, 0.9, true); add(x, y1, '═', edge, 0.9, true); }
+    add(p.x, p.y + 1, '║', edge, 0.9, true); add(x1, p.y + 1, '║', edge, 0.9, true);
+    const br = on && !reduced ? 0.6 + 0.35 * Math.sin(now / 900) : 0.9;
+    add(p.x + 2, p.y + 1, on ? '●' : '○', on ? 'mint' : 'rain', br, true);
+  }
+
+  /* 貓咪：會走路、跳上跳下、坐著、舔毛、睡覺、看魚、撲東西；喜歡平的地方（平臺）。被輸送帶載著走 */
+  const CAT_V = 3.2, CAT_G = 38;
+  const CAT_FACE = { n: 'o.o', z: '-.-', h: '^.^', s: 'O.O', x: '>.<', y: '=.=' };
+  const mir = s => [...s].reverse().map(c => ({ '/': '\\', '\\': '/', '(': ')', ')': '(', '<': '>', '>': '<' }[c] || c)).join('');
+  function catFloor(x, y0) {
+    let y = floorHit(x, y0).y;
+    for (const q of st().parts) {
+      if (q.type === 'tree' && Math.abs(x - q.x - 0.5) <= 6 && q.y >= y0 - 0.05 && q.y < y) y = q.y;
+      else if (q.type === 'pool' && ((x >= q.x - 0.5 && x <= q.x + 1.5) || (x >= q.x + (q.w || 16) - 1.5 && x <= q.x + (q.w || 16) + 0.5)) && q.y >= y0 - 0.05 && q.y < y) y = q.y;
+    }
+    return y;
+  }
+  function catBelt(C, gm) {
+    for (const G of gm.m.values()) {
+      if (C.x < Math.min(G.x0, G.x1) || C.x > Math.max(G.x0, G.x1)) continue;
+      const yb = sim.yAt(G, C.x); if (yb != null && Math.abs(yb - 0.5 - C.y) < 0.4) return G;
+    }
+    return null;
+  }
+  // 跳得到的地方：平臺（最喜歡）、零件上面、樹下、泳池邊、輸送帶
+  function catSpots(C, p) {
+    const s = st(), out = [], span = (x0, x1, y, w, tag, q) => { if (x1 - x0 < 1.5) return; const x = x0 + 1 + Math.random() * Math.max(0.1, x1 - x0 - 2); out.push({ x, y, w, tag, q }); };
+    for (const q of s.parts) {
+      if (q.id === p.id) continue;
+      if (q.type === 'rail') span(q.x, q.x + q.w, q.y, 4, 'rail', q);
+      else if (q.type === 'tree') span(q.x - 4, q.x + 5, q.y, q.big ? 9 : 1.5, 'tree', q);
+      else if (q.type === 'pool') { out.push({ x: q.x + 0.5, y: q.y, w: q.fish ? 2.5 : 0.8, tag: 'pool', q, face: 1 }); out.push({ x: q.x + (q.w || 16) - 0.5, y: q.y, w: q.fish ? 2.5 : 0.8, tag: 'pool', q, face: -1 }); }
+      else if (q.type === 'belt') { const G = sim.geo(s, q, null); if (G && Math.abs(G.y1 - G.y0) < 0.6) { const x = Math.min(G.x0, G.x1) + 2 + Math.random() * Math.max(0.1, Math.abs(G.x1 - G.x0) - 4); out.push({ x, y: sim.yAt(G, x) - 0.5, w: 1.2, tag: 'belt' }); } }
+      else if (!['cat', 'trash', 'axle', 'motor', 'claw', 'det', 'lift', 'portal', 'catapult', 'pad', 'boost', 'button', 'filt', 'text'].includes(q.type)) { const r = partRect(q); if (r) span(r.x0, r.x1 + 1, r.y0, q.type === 'ws' || q.type === 'charger' || q.type === 'focus' ? 2 : 1.2, 'part', q); }
+    }
+    return out.filter(o => {
+      const dx = Math.abs(o.x - C.x), dy = o.y - C.y;
+      if (dx > 18 || dy < -9 || dy > 16 || (dx < 2 && Math.abs(dy) < 0.5)) return false;
+      return catReach(C, o.x, o.y);
+    });
+  }
+  // 從比較高的那一層往下看，第一個碰到的就是目標（被平臺蓋住的地方跳不到）
+  const catReach = (C, x, y) => Math.abs(catFloor(x, Math.min(C.y, y) - 3) - y) < 0.3;
+  const wpick = L => { const tot = L.reduce((a, o) => a + o.w, 0); let r = Math.random() * tot; for (const o of L) { r -= o.w; if (r <= 0) return o; } return L[L.length - 1]; };
+  function catJump(C, tx, ty) {
+    const dx = tx - C.x, dy = ty - C.y;
+    let T, vy;
+    if (dy < -0.3) { T = clamp(0.38 + 0.03 * Math.abs(dx) + 0.035 * -dy, 0.4, 1.05); vy = (dy - 0.5 * CAT_G * T * T) / T; }
+    else { const v = 5 + Math.min(4, Math.abs(dx) * 0.15); vy = -v; T = (v + Math.sqrt(v * v + 2 * CAT_G * dy)) / CAT_G; }   // 往下跳也先往上蹬一下，才離得開腳下的平臺
+    C.vx = dx / T; C.vy = vy; C.air = true; C.face = dx >= 0 ? 1 : -1; C.mode = 'air'; C.fromY = C.y;
+  }
+  function catSay(C, text, ms = 1300) { C.bub = { text, t0: performance.now(), ms }; }
+  function catDecide(C, p, now, gm) {
+    const s = st(), near = (q, d) => Math.abs((q.x ?? 0) - C.x) < d;
+    C.goal = null; C.tries = 0;
+    // 長大的樹：常常跑過去睡很久
+    const trees = s.parts.filter(q => q.type === 'tree' && near(q, 30));
+    const big = trees.find(q => q.big);
+    if (big && Math.random() < (now - (C.slept || 0) > 60000 ? 0.5 : 0.12)) { C.goal = { x: big.x + 0.5 + (Math.random() - 0.5) * 5, y: big.y, then: 'sleep', long: true }; return catGo(C, p, now, gm); }
+    // 會動的東西靠近：盯著看，有時候撲過去
+    const it = s.items.find(i => !i.box && !i.claw && !i.beacon && !i.comb && !i.frame && !i._held && i.x != null && Math.abs(i.x - C.x) < 9 && Math.abs((i.y ?? 0) - C.y) < 4 && (i.belt || Math.abs(i.vx || 0) + Math.abs(i.vy || 0) > 0.5));
+    if (it && Math.random() < 0.5) { C.mode = 'watch'; C.face = it.x >= C.x ? 1 : -1; C.until = now + 900 + Math.random() * 900; C.prey = it.id; return; }
+    const pool = s.parts.find(q => q.type === 'pool' && q.fish && near(q, 26));
+    if (pool && Math.random() < 0.16) { const L = Math.random() < 0.5; C.goal = { x: L ? pool.x + 0.5 : pool.x + (pool.w || 16) - 0.5, y: pool.y, then: 'fish', face: L ? 1 : -1 }; return catGo(C, p, now, gm); }
+    const r = Math.random(), sleepy = big ? 0.06 : 0.1;
+    if (r < 0.26) { C.mode = 'walk'; C.tx = clamp(C.x + (Math.random() - 0.5) * 22, 4, s.grid.cols - 4); C.face = C.tx >= C.x ? 1 : -1; C.until = now + 9000; return; }
+    if (r < 0.48) { const L = catSpots(C, p); if (L.length) { const o = wpick(L); C.goal = { x: o.x, y: o.y, then: o.tag === 'rail' || o.tag === 'tree' ? (Math.random() < 0.4 ? 'sit' : 'idle') : 'idle', face: o.face }; C.mode = 'crouch'; C.until = now + 320; C.jumpTo = o; return; } }
+    if (r < 0.62) { C.mode = 'sit'; C.until = now + 3000 + Math.random() * 5000; return; }
+    if (r < 0.72) { C.mode = 'groom'; C.until = now + 2500 + Math.random() * 2500; return; }
+    if (r < 0.72 + sleepy) { C.mode = 'sleep'; C.until = now + 15000 + Math.random() * 15000; C.slept = now; return; }
+    if (r < 0.88) { C.mode = 'yawn'; C.until = now + 1400; return; }
+    if (r < 0.93) { C.mode = 'meow'; C.until = now + 1300; catSay(C, Math.random() < 0.5 ? '喵' : '喵～'); fire('kitty:meow', { p }); return; }
+    if (r < 0.97) { C.mode = 'zoom'; C.zoomEnd = now + 2600; C.until = now + 2600; C.face = Math.random() < 0.5 ? 1 : -1; return; }
+    C.mode = 'idle'; C.until = now + 1500 + Math.random() * 2500;
+  }
+  // 往目標走：同一層就走過去，不然先蹲一下再跳
+  function catGo(C, p, now, gm) {
+    const g = C.goal;
+    if (Math.abs(g.y - C.y) < 0.6 && Math.abs(catFloor((g.x + C.x) / 2, C.y - 0.7) - C.y) < 0.7) { C.mode = 'walk'; C.tx = g.x; C.face = g.x >= C.x ? 1 : -1; C.until = now + 12000; return; }
+    C.tries = (C.tries || 0) + 1;
+    if (C.tries > 4) { C.goal = null; C.tries = 0; C.mode = 'sit'; C.until = now + 2500; return; }
+    if (Math.abs(g.x - C.x) > 18 || g.y - C.y < -9 || !catReach(C, g.x, g.y)) {
+      // 太遠：先跳到中途的地方
+      const L = [...catSpots(C, p), ...catSpots(C, p)].filter(o => Math.abs(o.x - g.x) < Math.abs(C.x - g.x) - 2);
+      if (!L.length) {
+        // 沒有更近的落腳處：先沿著腳下走過去一點
+        const dir = Math.sign(g.x - C.x) || 1, tx = clamp(C.x + dir * 8, 4, st().grid.cols - 4);
+        if (Math.abs(catFloor(C.x + dir * 1.5, C.y - 0.7) - C.y) < 0.7) { C.mode = 'walk'; C.tx = tx; C.face = dir; C.until = now + 6000; return; }
+        C.goal = null; C.mode = 'sit'; C.until = now + 3000; return;
+      }
+      L.sort((a, b) => Math.abs(a.x - g.x) + Math.abs(a.y - g.y) - Math.abs(b.x - g.x) - Math.abs(b.y - g.y));
+      C.jumpTo = L[0];
+    } else C.jumpTo = { x: g.x, y: g.y };
+    C.mode = 'crouch'; C.until = now + 320;
+  }
+  function catArrive(C, now) {
+    const g = C.goal; C.goal = null; C.tries = 0;
+    if (g.face) C.face = g.face;
+    if (g.then === 'sleep') { C.mode = 'sleep'; C.until = now + (g.long ? 40000 + Math.random() * 50000 : 15000 + Math.random() * 15000); C.slept = now; return; }
+    if (g.then === 'fish') { C.mode = 'fish'; C.until = now + 6000 + Math.random() * 6000; return; }
+    C.mode = g.then === 'sit' ? 'sit' : 'idle'; C.until = now + 1500 + Math.random() * 3000;
+  }
+  function petCat(p) {
+    const C = catC(p), now = performance.now(); if (!C) return;
+    const woke = C.mode === 'sleep';
+    if (woke && Math.random() < 0.3) { C.mode = 'grump'; C.until = now + 1600; catSay(C, '喵！'); fire('kitty:meow', { p }); return; }
+    C.mode = 'pet'; C.until = now + 2600; C.petT = now; C.goal = null; fire('kitty:purr', { p });
+    if (Math.random() < 0.4) catSay(C, '呼嚕', 1600);
+  }
+  function catLost(p) {
+    deletePart(p); delete (S.cats || {})[p.id];
+    say('貓咪掉進虛空了…到零件列「生活」再放一隻吧', 'warn'); fire('ui:warn');
+  }
+  function tickCats(now, dt, gm) {
+    const s = st(), cats = s.parts.filter(p => p.type === 'cat'); if (!cats.length) return;
+    const spd = store.state.settings.beltSpeed, g = s.grid;
+    for (const p of cats) {
+      const M = S.cats || (S.cats = {});
+      let C = M[p.id];
+      const held = S.drag && S.drag.p === p && S.drag.moved;
+      if (!C || C.px !== p.x || C.py !== p.y) {
+        // 剛放下來或被拖走：從零件的位置重新開始，先掉下來
+        C = M[p.id] = { ...(C || {}), x: p.x + CAT_W / 2, y: p.y + 3, vx: 0, vy: 0, air: true, face: C ? C.face : 1, mode: held ? 'dangle' : 'air', until: now + 1000, fromY: p.y + 3 };
+      }
+      if (held) { Object.assign(C, { mode: 'dangle', px: p.x, py: p.y, x: p.x + CAT_W / 2, y: p.y + 3, vx: 0, vy: 0, air: true, fromY: p.y + 3, goal: null, jumpTo: null }); continue; }
+      if (C.mode === 'dangle') C.mode = 'air';
+      if (C.air) {
+        const py = C.y;
+        C.vy += CAT_G * dt; C.x += C.vx * dt; C.y += C.vy * dt;
+        if (C.x < 3.5 || C.x > g.cols - 3.5) { C.x = clamp(C.x, 3.5, g.cols - 3.5); C.vx = -C.vx * 0.3; }
+        if (C.vy > 0) { const f = catFloor(C.x, py - 0.05); if (C.y >= f) { C.y = f; C.air = false; C.vx = 0; C.vy = 0; const fall = f - (C.fromY ?? f); C.mode = fall > 7 ? 'shock' : 'land'; C.until = now + (fall > 7 ? 900 : 260); if (fall > 7) catSay(C, '!', 800); fire('kitty:land', { p }); if (C.goal && Math.abs(C.goal.x - C.x) < 2 && Math.abs(C.goal.y - C.y) < 0.6) { const gg = C.goal; C.until = now + 200; C.after = gg; C.goal = null; } } }
+        if (C.y > g.rows - 2) { catLost(p); continue; }
+      } else {
+        const G = catBelt(C, gm), k = G ? Math.abs(G.k) * Math.abs(G.r) : 0, vb = G && G.r ? G.r * spd * G.k * (G.x1 - G.x0) / G.L : 0;
+        let vx = vb, own = 0;
+        C.strug = false;
+        if (C.mode === 'walk' || C.mode === 'zoom') {
+          const v = C.mode === 'zoom' ? CAT_V * 2.6 : CAT_V;
+          if (vb && Math.sign(vb) !== C.face) { if (k >= 4) { vx = vb * 0.55; C.strug = true; } else vx = C.face * v * (1 - k / 4.4); }
+          else vx = vb + C.face * v * (vb ? 0.7 : 1);
+          own = C.face;
+        }
+        if (C.strug && now > (C.strugT || 0)) { C.strugT = now + 1800; if (Math.random() < 0.5) catSay(C, '喵！', 900); if (Math.random() < 0.4) { const L = catSpots(C, p); if (L.length) { C.goal = { ...wpick(L), then: 'idle' }; C.jumpTo = C.goal; C.mode = 'crouch'; C.until = now + 260; } } }
+        if (vx) {
+          const nx = clamp(C.x + vx * dt, 3.5, g.cols - 3.5), nf = catFloor(nx, C.y - 0.7);
+          if (Math.abs(nf - C.y) <= 0.7) { C.x = nx; C.y = nf; }
+          else if (nf > C.y + 0.7) {
+            if (own && Math.sign(vx) === own && !vb) { if (nf - C.y <= 5 && nf < g.rows - 3) { catJump(C, nx + own * 2, nf); } else { C.mode = 'idle'; C.until = now + 800; C.face = -C.face; } }
+            else { C.x = nx; C.air = true; C.vx = vx; C.vy = 0; C.fromY = C.y; C.mode = 'air'; }
+          } else if (own) { C.mode = 'idle'; C.until = now + 600; }
+          if (C.mode === 'zoom' && (C.x <= 3.6 || C.x >= g.cols - 3.6 || Math.random() < dt * 0.9)) C.face = -C.face;
+        }
+        if (!C.air) {
+          if (catFloor(C.x, C.y - 0.3) > C.y + 0.4) { C.air = true; C.vx = 0; C.vy = 0; C.fromY = C.y; C.mode = 'air'; }
+          else if (C.mode === 'walk' && C.tx != null && Math.abs(C.x - C.tx) < 0.4) { if (C.goal && Math.abs(C.x - C.goal.x) < 1.2 && Math.abs(C.y - C.goal.y) < 0.6) catArrive(C, now); else if (C.goal) catGo(C, p, now, gm); else { C.mode = 'idle'; C.until = now + 800 + Math.random() * 1500; } }
+          else if (C.mode === 'walk' && C.goal && Math.abs(C.x - C.goal.x) < 0.6 && Math.abs(C.y - C.goal.y) < 0.6) catArrive(C, now);
+          else if (now > C.until) {
+            if (C.mode === 'crouch' && C.jumpTo) { const j = C.jumpTo; C.jumpTo = null; catJump(C, j.x, j.y); }
+            else if (C.after) { C.goal = C.after; C.after = null; catArrive(C, now); }
+            else if (C.goal && C.mode !== 'crouch') catGo(C, p, now, gm);
+            else if (C.mode === 'watch' && C.prey && Math.random() < 0.45) {
+              const it = s.items.find(i => i.id === C.prey); C.prey = null;
+              if (it && it.x != null) { const tx = it.x + (it.vx || 0) * 0.5, ty = catFloor(tx, (it.y ?? C.y) - 2); if (Math.abs(tx - C.x) < 14 && ty - C.y > -8 && ty < g.rows - 3) { C.mode = 'crouch'; C.until = now + 240; C.jumpTo = { x: tx, y: ty }; catSay(C, '!', 700); } else catDecide(C, p, now, gm); }
+              else catDecide(C, p, now, gm);
+            } else catDecide(C, p, now, gm);
+          }
+          // 滑鼠靠近就轉頭看
+          if (S.mouse && ['idle', 'sit', 'groom', 'land'].includes(C.mode) && Math.abs(S.mouse.x - C.x) < 12 && Math.abs(S.mouse.y - C.y) < 6) C.face = S.mouse.x >= C.x ? 1 : -1;
+          if (C.mode === 'fish' && !reduced && Math.random() < dt * 0.5) { C.paw = now; fire('kitty:splash', { p }); }
+        }
+      }
+      const nx = clamp(Math.round(C.x - CAT_W / 2), 0, g.cols - CAT_W), ny = clamp(Math.round(C.y - 3), 0, g.rows - 1);
+      p.x = nx; p.y = ny; C.px = nx; C.py = ny;
+    }
+  }
+  const CAT_STATE = { idle: '站著', walk: '散步', zoom: '暴衝中', sit: '坐著', groom: '舔毛', sleep: '睡覺', yawn: '打哈欠', meow: '喵喵叫', air: '跳躍中', crouch: '準備跳', land: '剛落地', shock: '嚇一跳', watch: '盯著東西看', fish: '看魚', pet: '被摸，很開心', grump: '被吵醒，不太高興', dangle: '被抓起來' };
+  function kittyCells(p, now, add) {
+    const C = catC(p) || { x: p.x + 3.5, y: p.y + 3, face: 1, mode: 'sit' }, f = C.face || 1, m = C.mode, t = now / 1000;
+    const x0 = Math.round(C.x - CAT_W / 2), yb = Math.round(C.y);
+    let face = CAT_FACE.n, feet, rows;
+    if (m === 'sleep') face = CAT_FACE.z; else if (m === 'groom' || m === 'yawn') face = t % 1.2 < 0.6 ? CAT_FACE.z : CAT_FACE.y; else if (m === 'pet') face = CAT_FACE.h;
+    else if (m === 'shock' || m === 'crouch' || m === 'watch' || m === 'fish' || m === 'dangle') face = CAT_FACE.s; else if (m === 'grump' || C.strug) face = CAT_FACE.x;
+    if (m === 'yawn' && t % 1.4 < 0.8) face = '-O-';
+    const walking = m === 'walk' || m === 'zoom' || C.strug;
+    if (walking) feet = Math.floor(t * (m === 'zoom' || C.strug ? 12 : 6)) % 2 ? '  " "  ' : ' "   " ';
+    else if (m === 'air') feet = C.vy < 0 ? ' /   \\ ' : ' \\   / ';
+    else if (m === 'dangle') feet = '  U U  ';
+    else if (m === 'groom') feet = t % 1.2 < 0.6 ? '(")_ w ' : '(")_(")';
+    else feet = m === 'idle' || m === 'land' || m === 'watch' ? ' "   " ' : '(")_(")';
+    const head = ' /\\_/\\ ', body = `( ${face} )`;
+    if (m === 'sleep' || m === 'crouch') rows = [null, head, body];
+    else rows = [head, body, feet];
+    const tone = 'mineral';
+    rows.forEach((r, i) => { if (!r) return; const s = f > 0 ? r : mir(r); [...s].forEach((c, k) => { if (c !== ' ') add(x0 + k, yb - 3 + i, c, r === body && k >= 2 && k <= 4 ? 'hi' : tone, 0.95, true); }); });
+    // 尾巴：在身體後面那一側，慢慢擺
+    const tail = m === 'sleep' ? '@' : walking ? (Math.floor(t * 4) % 2 ? '~' : '-') : (Math.floor(t * 1.3 + hashStr(p.id)) % 3 ? '~' : 'S');
+    add(f > 0 ? x0 - 1 : x0 + CAT_W, yb - (m === 'sleep' ? 1 : 2), tail, tone, 0.85, true);
+    if (m === 'sleep' && !reduced) { const z = (t * 0.6) % 1; add(x0 + (f > 0 ? 6 : 0) + Math.round(z * 2) * f, yb - 3 - Math.round(z * 2), z < 0.5 ? 'z' : 'Z', 'rain', 0.8 - z * 0.4); }
+    if (m === 'pet' && !reduced) for (let i = 0; i < 2; i++) { const u = ((now - (C.petT || now)) / 1200 + i * 0.5) % 1; add(x0 + 2 + i * 3, yb - 4 - Math.round(u * 2), '♥', 'red', 0.95 - u * 0.5); }
+    if (m === 'fish' && C.paw && now - C.paw < 400) add(x0 + (f > 0 ? CAT_W : -1), yb, now - C.paw < 200 ? '*' : '~', 'water', 0.9);
+    if (C.bub && now - C.bub.t0 < C.bub.ms) {
+      const a = now - C.bub.t0, txt = C.bub.text;
+      const shown = reduced || a > 160 ? txt : [...txt].map((c, i) => garbChar(i + 3, now)).join('');
+      addText(add, x0 + CAT_W / 2 + f * 2, yb - 4 - (m === 'sleep' ? -1 : 0), shown, 'hi', 0.9);
+    }
+  }
+
   function partCells(p, now, gm) {
     const s = st(), L = [];
     const add = (x, y, ch, tone, k, main = false, w = 1) => { const c = { x, y, ch, tone, k, main, w }; L.push(c); return c; };
@@ -1991,6 +2639,20 @@
     if (p.type === 'pad') { padCells(p, now, add); return L; }
     if (p.type === 'beacon') { beaconCells(p, now, add); return L; }
     if (p.type === 'comb') { combCells(p, now, add); return L; }
+    if (p.type === 'cat') { kittyCells(p, now, add); return L; }
+    if (p.type === 'tree') { treeCells(p, now, add); return L; }
+    if (p.type === 'pool') { poolCells(p, now, add); return L; }
+    if (p.type === 'trash') { trashCells(p, now, add); return L; }
+    if (p.type === 'ws') { wsCells(p, now, add); return L; }
+    if (p.type === 'focus') { focusCells(p, now, add); return L; }
+    if (p.type === 'shk') { shkCells(p, now, add); return L; }
+    if (p.type === 'kit') {
+      const n = p.len || 12, G = { id: '__kit', a0: '', a1: '', x0: p.x + 0.5, y0: p.y + 0.5, x1: p.x + n + 0.5, y1: p.y + 0.5, L: n, r: 0, k: 1 };
+      try { for (const c of beltCells({ id: '__kit', type: 'belt' }, G, now)) L.push(c); } catch (_) { for (let x = p.x + 1; x < p.x + n; x++) add(x, p.y, '═', 'text', 0.8); }
+      add(p.x, p.y, 'O', 'brown', 1, true); add(p.x + n, p.y, 'O', 'brown', 1, true);
+      add(p.x - 1, p.y + 1, '[', 'text', 0.95, true); add(p.x, p.y + 1, 'M', 'hi', 0.95, true); add(p.x + 1, p.y + 1, '>', 'blue', 1, true);
+      return L;
+    }
     if (p.type === 'frame') { frameCells(p, now, add); return L; }
     if (p.type === 'claw') { clawCells(p, now, add); return L; }
     if (p.type === 'button') { btnCells(p, now, add); return L; }
@@ -2075,9 +2737,10 @@
   }
   function textSize(p) { const L = (p.text || ' ').split('\n'); return { w: Math.max(1, ...L.map(l => cells(l).reduce((a, q) => a + q.w, 0))), h: L.length }; }
   function bbox(p) {
+    if (NEWT.includes(p.type)) { const r = nRect(p); return { x0: r.x0, x1: r.x1, y: Math.round((r.y0 + r.y1) / 2) }; }
     if (p.type === 'rocket') return { x0: p.x, x1: p.x + RK_W - 1, y: p.y };
     if (p.type === 'fx') return { x0: p.x, x1: p.x + FX_W - 1, y: p.y };
-    if (p.type === 'monitor') return { x0: p.x, x1: p.x + MON_W - 1, y: p.y + 1 };
+    if (p.type === 'monitor') return { x0: p.x, x1: p.x + monDim(p).w - 1, y: p.y + 1 };
     if (p.type === 'det') { const n = detLen(p); return p.rot ? { x0: p.x, x1: p.x, y: p.y + Math.floor((n - 1) / 2) } : { x0: p.x, x1: p.x + n - 1, y: p.y }; }
     if (p.type === 'stand') return { x0: p.x, x1: p.x + STAND_W - 1, y: p.y };
     if (p.type === 'filt') return { x0: p.x, x1: p.x + FILT_W - 1, y: p.y };
@@ -2167,6 +2830,7 @@
     const X0 = sx(0), Y0 = sy(0), X1 = sx(g.cols), Y1 = sy(g.rows), a = 12;
     for (const [x, y, dx, dy] of [[X0, Y0, 1, 1], [X1, Y0, -1, 1], [X0, Y1, 1, -1], [X1, Y1, -1, -1]]) { ctx.moveTo(x + dx * a, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * a); }
     ctx.stroke(); ctx.strokeStyle = BGS; ctx.lineWidth = 3;
+    drawShakeEdge(now);
 
     const gm = geoMap();
     // 選升降機的輸送帶時：已選的上端、滑鼠停著的輸送帶都亮金色
@@ -2181,18 +2845,20 @@
     for (const b of s.parts) if (b.type === 'belt') { const G = gm.m.get(b.id); if (G) emit(beltCells(b, G, now), b.id, now, isSel(b.id) || !!(S.multi && S.multi.has(b.a) && S.multi.has(b.b))); }
     // 彈射器路線：選取或停在其中一個上面時才畫
     for (const m of s.parts) if (m.type === 'monitor' && (isSel(m.id) || S.hover === m.id)) {
-      const c = sim.byId(s, m.link), r = c && partRect(c); if (r) for (const [x, y] of line(m.x + 3, m.y + 1, Math.round((r.x0 + r.x1) / 2), Math.round((r.y0 + r.y1) / 2))) put(x, y, '·', 'green', 0.45, 1, false);
-      for (const q of receivers(m)) { const r2 = partRect(q); for (const [x, y] of line(m.x + 3, m.y + 1, Math.round((r2.x0 + r2.x1) / 2), r2.y0)) put(x, y, '·', 'blue', 0.4, 1, false); }
+      const [mx, my] = monDot(m), c = sim.byId(s, m.link), r = c && partRect(c); if (r) for (const [x, y] of line(mx, my, Math.round((r.x0 + r.x1) / 2), Math.round((r.y0 + r.y1) / 2))) put(x, y, '·', 'green', 0.45, 1, false);
+      for (const q of receivers(m)) { const r2 = partRect(q); for (const [x, y] of line(mx, my, Math.round((r2.x0 + r2.x1) / 2), r2.y0)) put(x, y, '·', 'blue', 0.4, 1, false); }
     }
+    for (const p of s.parts) if (isSel(p.id)) drawEjectHints(p);
+    drawShkLinks();
     for (const p of s.parts) if (p.type === 'rocket' && (isSel(p.id) || S.hover === p.id || (S.aim && S.aim.id === p.id))) drawAim(p, S.aim && S.aim.id === p.id && S.mouse ? S.mouse : null, now);
     for (const a of s.parts) if (a.type === 'catapult' && a.role === 'L' && [a.id, a.pair].some(id => isSel(id) || S.hover === id)) {
       const b = sim.byId(s, a.pair); if (b) for (const [x, y] of catPath(a, b, gm)) put(x, y, '·', 'yellow', 0.45, 1, false);
     }
-    for (const type of ['frame', 'comb', 'beacon', 'pad', 'lift', 'rail', 'claw', 'det', 'stand', 'filt', 'text', 'clock', 'axle', 'motor', 'gen', 'boost', 'outlet', 'box', 'charger', 'portal', 'catapult', 'monitor', 'fx', 'rocket', 'button']) for (const p of s.parts) if (p.type === type) {
+    for (const type of ['tree', 'pool', 'frame', 'comb', 'beacon', 'pad', 'lift', 'rail', 'claw', 'det', 'stand', 'filt', 'text', 'clock', 'axle', 'motor', 'gen', 'boost', 'outlet', 'box', 'charger', 'portal', 'catapult', 'monitor', 'fx', 'rocket', 'button', 'trash', 'ws', 'focus', 'shk', 'cat']) for (const p of s.parts) if (p.type === type) {
       // 傳送門、彈射器：滑鼠停在其中一個（或選中它），另一個也一起亮、加括號
       const mate = (p.type === 'portal' || p.type === 'catapult') && (S.hover === p.pair || isSel(p.pair));
       const PL = partCells(p, now, gm);
-      if ((p.type === 'portal' || p.type === 'catapult') && isOff(p)) for (const c of PL) { c.tone = 'rain'; c.k *= 0.5; }
+      if ((p.type === 'portal' || p.type === 'catapult' || p.type === 'filt') && isOff(p)) for (const c of PL) { c.tone = 'rain'; c.k *= 0.5; }
       const rq = S.rxFx[p.id] != null ? now - S.rxFx[p.id] : 9999;
       if (rq < 360 && !reduced) PL.forEach((c, i) => { if (c.main && hash01(i * 5.7 + Math.floor(now / 45)) < 0.4 * (1 - rq / 360)) { c.ch = garbChar(i * 11 + p.x, now); c.tone = 'blue'; } });
       emit(PL, p.id, now, isSel(p.id), mate ? 1.4 : 1);
@@ -2203,7 +2869,7 @@
     // 連接預覽
     if (S.link && S.mouse) {
       const A = sim.byId(s, S.link.from);
-      if (A) { const ax = A.type === 'clock' ? A.x + 10 : A.type === 'monitor' ? A.x + 3 : A.x, ay = A.type === 'clock' ? A.y + CLK_H : A.type === 'monitor' ? A.y + 1 : A.y; for (const [x, y] of line(ax, ay, Math.floor(S.mouse.x), Math.floor(S.mouse.y)).slice(1)) put(x, y, '·', 'gold', 0.8); }
+      if (A) { const ax = A.type === 'clock' ? A.x + 10 : A.type === 'monitor' ? monDot(A)[0] : A.x, ay = A.type === 'clock' ? A.y + CLK_H : A.type === 'monitor' ? monDot(A)[1] : A.y; for (const [x, y] of line(ax, ay, Math.floor(S.mouse.x), Math.floor(S.mouse.y)).slice(1)) put(x, y, '·', 'gold', 0.8); }
     }
     drawCombs(now);
     let hoverLabel = null;
@@ -2251,6 +2917,11 @@
       for (let y = Y0 + 1; y < Y1; y++) for (const x of [X0, X1]) put(x, y, y % 2 ? '¦' : ' ', 'gold', 0.6, 1, false);
     }
     drawBoomLayer(now, dt);
+    // 專注模式：整個畫面蓋一層很暗的底色，再把時鐘、充電座和全域控制器重畫在上面
+    if (S.focus) {
+      ctx.fillStyle = 'rgba(25,25,25,0.9)'; ctx.fillRect(0, 0, S.W, S.H);
+      for (const p of s.parts) if (p.type === 'clock' || p.type === 'charger' || p.type === 'focus') { emit(partCells(p, now, gm), p.id, now, isSel(p.id)); if (p.type === 'charger') drawSlots(p, now); }
+    }
     if (hoverLabel) drawLabel(short(hoverLabel.text, 30), hoverLabel.x, hoverLabel.y, now, S.hoverT0);
     ctx.restore();
   }
@@ -2358,6 +3029,16 @@
     if (!quiet) say(`${t.title} → ${r.outlet.label}`, 'ok');
     return r.outlet;
   }
+  // 已完成的電池手動派出去（合成過脈波方塊的電池已經沒了）
+  function dispatchAch(t) {
+    if (!t || !t.achievedAt) return null;
+    if (t.fusedAt) { say(`${t.title} 的電池已經合成脈波方塊了`, 'warn'); return null; }
+    const w = batteryWhere(t); if (w !== 'home') { say(`${t.title} 的電池${LOC[w] ? '在' + LOC[w] : '已經在場上'}`, 'warn'); return null; }
+    const r = sim.spawn('battery', t.id, null, (outletOf(t) || {}).id);
+    if (!r) { say('沒有派發點', 'warn'); return null; }
+    spawnFx(r); store.log('dispatch', t.id); say(`${t.title} → ${r.outlet.label}`, 'ok');
+    return r.outlet;
+  }
   function dispatchSub(t, sb, auto) {
     if (!t || !sb || sb.done) return null;
     if (subWhere(t, sb) !== 'home') { if (!auto) say(`${t.title} · ${sb.title} 已經出去了`, 'warn'); return null; }
@@ -2407,6 +3088,7 @@
   /* ---------- 場上物件的去留 ---------- */
   function removeItem(it, ghost = true, fall = false) {
     const s = st();
+    if (S.noFall) { ghost = true; fall = false; }
     s.items = s.items.filter(i => i !== it);
     if (ghost) S.ghosts.push({ it: { ...it, belt: fall ? null : it.belt }, t0: performance.now(), dur: 480, vy: fall ? Math.max(4, it.vy) : 0, fall, seed: hashStr(it.id), task: store.task(it.task) });
     store.dirty();
@@ -2678,13 +3360,14 @@
 
   /* ---------- 零件操作 ---------- */
   function clampPart(p) {
+    if (NEWT.includes(p.type)) { clampNew(p); return; }
     const g = st().grid;
     if (p.type === 'box') { const G = sim.boxGeo(p, p.id ? sim.boxCount(st(), p) : 0), half = p.x - G.left; p.x = clamp(p.x, half + 1, g.cols - half - 2); p.y = clamp(p.y, G.L + 2, g.rows - 6); return; }
     if (p.type === 'boost') { p.x = clamp(p.x, 2, g.cols - 4); p.y = clamp(p.y, 0, g.rows - 5); return; }
     if (p.type === 'gen') { p.x = clamp(p.x, 1, g.cols - GEN_W - 1); p.y = clamp(p.y, 0, g.rows - 8); return; }
     if (p.type === 'rocket') { p.x = clamp(p.x, 0, g.cols - RK_W); p.y = clamp(p.y, 4, g.rows - 6); return; }
     if (p.type === 'fx') { p.x = clamp(p.x, 0, g.cols - FX_W); p.y = clamp(p.y, 0, g.rows - 6); return; }
-    if (p.type === 'monitor') { p.x = clamp(p.x, 0, g.cols - MON_W); p.y = clamp(p.y, 0, g.rows - 7); return; }
+    if (p.type === 'monitor') { p.x = clamp(p.x, 0, g.cols - monDim(p).w); p.y = clamp(p.y, 0, g.rows - monDim(p).h - 4); return; }
     if (p.type === 'rail') { p.w = clamp(p.w || 20, RAIL_MIN, Math.min(RAIL_MAX, g.cols)); p.x = clamp(p.x, 0, g.cols - p.w); p.y = clamp(p.y, 1, g.rows - 4); return; }
     if (p.type === 'comb') { p.x = clamp(p.x, 0, g.cols - CB_W); p.y = clamp(p.y, 1, g.rows - CB_H - 3); return; }
     if (p.type === 'frame') { p.x = clamp(p.x, 0, g.cols - FR_W); p.y = clamp(p.y, 1, g.rows - FR_H - 2); return; }
@@ -2784,15 +3467,23 @@
     if (type === 'motor') return { type, x: 0, y: 0, dir: 0 };
     if (type === 'charger') return { type, x: 0, y: 0, slots: [null, null, null] };
     if (type === 'outlet') { const used = new Set(st().parts.filter(p => p.type === 'outlet').map(p => p.label)); return { type, x: 0, y: 0, label: [...'ABCDEFGHJKLMNPRSTUVXYZ'].find(c => !used.has(c)) || 'Z' }; }
+    if (type === 'tree') return { type, x: 0, y: 0, big: false };
+    if (type === 'pool') return { type, x: 0, y: 0, w: 16, h: 4, fish: 1 };
+    if (type === 'ws') return { type, x: 0, y: 0, name: '', count: 0 };
+    if (type === 'focus') return { type, x: 0, y: 0, on: false };
+    if (type === 'shk') return { type, x: 0, y: 0, mode: 'auto', range: 30, fx: [] };
+    if (type === 'kit') return { type, x: 0, y: 0, len: 12 };
     return { type, x: 0, y: 0 };
   }
   function centerOn(p, c) {
-    const off = { charger: [8, 4], outlet: [2, 0], rock: [2, 0], clock: [10, 2], text: [1, 0], lift: [1, 0], box: [0, -1], gen: [5, 1], rocket: [3, 0], fx: [2, 1], monitor: [3, 1], det: [3, 0], rail: [10, 0], claw: [1, 0], pad: [3, 0], beacon: [4, 7], comb: [11, 5], frame: [8, 4], stand: [2, 1], fe: [2, 0], fbat: [6, 0], filt: [2, 0] }[p.type] || [0, 0];
+    const off = { charger: [8, 4], outlet: [2, 0], rock: [2, 0], clock: [10, 2], text: [1, 0], lift: [1, 0], box: [0, -1], gen: [5, 1], rocket: [3, 0], fx: [2, 1], monitor: [3, 1], det: [3, 0], rail: [10, 0], claw: [1, 0], pad: [3, 0], beacon: [4, 7], comb: [11, 5], frame: [8, 4], stand: [2, 1], fe: [2, 0], fbat: [6, 0], filt: [2, 0], cat: [3, 1], tree: [0, -2], pool: [8, 1], trash: [2, 1], ws: [7, 2], focus: [2, 1], shk: [2, 1], kit: [6, 0] }[p.type] || [0, 0];
     p.x = Math.floor(c.x) - off[0]; p.y = Math.floor(c.y) - off[1];
     clampPart(p);
     snapAfterMove(p);
   }
   function snapAfterMove(p) {
+    if (p.type === 'trash') snapTrash(p);
+    if (p.type === 'shk') snapShk(p);
     if (p.type === 'motor') snapMotor(p);
     if (p.type === 'portal' || p.type === 'catapult') attachPortal(p);
     if (p.type === 'boost') snapBoost(p);
@@ -2836,6 +3527,14 @@
       return;
     }
     if (p.type === 'lift') { startLiftPick(); return; }
+    if (p.type === 'kit') {
+      const now = performance.now(), n = p.len || 12, x = clamp(p.x, 1, s.grid.cols - n - 2), y = clamp(p.y, 0, s.grid.rows - 6);
+      const mk = o => { o.id = store.nextPartId(o.type); s.parts.push(o); S.born[o.id] = now; return o; };
+      const a1 = mk({ type: 'axle', x, y }), a2 = mk({ type: 'axle', x: x + n, y }), m = mk({ type: 'motor', x, y: y + 1, dir: 1 });
+      connect(a1, a2); S.sel = { kind: 'part', id: m.id }; store.dirty();
+      say('短輸送帶：兩個轉軸、一台馬達都接好了；拖轉軸調長度、點馬達換方向');
+      return;
+    }
     p.id = store.nextPartId(p.type);
     if (p.type === 'rocket') { p.tx = clamp(p.x + 24, 0, s.grid.cols - 1); p.ty = clamp(p.y - 8, 0, s.grid.rows - 4); }
     s.parts.push(p);
@@ -2945,6 +3644,51 @@
   }
   // 派發點、充電座的出口：往下 → 往左 → 往右 → 往下（順時針，跳過朝上）
   const OUT_T = { down: '往下 ↓', left: '往左 ←', right: '往右 →' };
+  // 側邊丟出去的出口：{x, y, vx, vy, tone}
+  function ejectExits(p) {
+    const s = st(), side = d => (d === 'left' ? -1 : d === 'right' ? 1 : 0), out = [];
+    if (p.type === 'outlet') { const E = sim.outletExit(p, true); if (E.vx) out.push({ ...E, vy: 0 }); }
+    else if (p.type === 'charger') { const d = side(p.out), B = sim.dockBox(p); if (d) out.push({ x: d < 0 ? B.x0 - 1.5 : B.x1 + 0.5, y: B.y1 - 0.4, vx: d * 7, vy: 0 }); }
+    else if (p.type === 'gen') { const E = genExit(p); if (E.vx) out.push({ ...E, vy: 0 }); }
+    else if (p.type === 'box' && !sim.boxOutlet(s, p)) {
+      const f = boxFilter(p);
+      const dirs = f ? [[f.yes || 'left', 'green'], [f.no || 'right', 'red']].filter(([d]) => d !== 'none') : [[p.out || 'down', 'gold']];
+      for (const [d, tone] of dirs) { const E = sim.boxExit(s, { ...p, out: d }, false); if (E.vx) out.push({ ...E, vy: 0, tone }); }
+    }
+    else if (p.type === 'filt' && p.box) { const b = sim.byId(s, p.box); if (b) return ejectExits(b); }
+    else if (p.type === 'comb') { const d = side(p.out); if (d) out.push({ x: d < 0 ? p.x - 4.5 : p.x + CB_W + 4.5, y: p.y + CB_H - 1, vx: d * 5, vy: 0 }); }
+    else if (p.type === 'frame') { const R = p.out === 'left' ? -1 : 1; out.push({ x: p.x + FR_W / 2 + R * 13, y: p.y + FR_H - 1, vx: R * 5, vy: -6 }); }
+    else if (p.type === 'beacon') { const R = p.out === 'left' ? -1 : 1; out.push({ x: p.x + 4.5 + R * 5, y: p.y + BC_H - 2.6, vx: R * 5, vy: -6 }); }
+    return out;
+  }
+  // 選取有側邊出口的零件：畫出東西飛出去的路線，標出「從這裡開始直直往下」的位置和會落在哪裡
+  function drawEjectHints(p) {
+    const g = store.state.settings.gravity, rows = st().grid.rows;
+    for (const E of ejectExits(p)) {
+      let { x, y, vx, vy } = E, t = 0, nextDot = 0, turned = false, col = null, fl = null;
+      const tone = E.tone || 'gold', dt = 1 / 60;
+      while (t < 8 && y < rows) {
+        const py = y;
+        vy = Math.min(vy + g * dt, 40); vx *= Math.max(0, 1 - dt * 2); x += vx * dt; y += vy * dt; t += dt;
+        // 落在第一個接得住的表面（輸送帶、平臺、零件頂端）就停
+        const c = Math.floor(x); if (c !== col) { col = c; fl = vy > 0 ? floorHit(x, py) : null; }
+        if (fl && y >= fl.y) { const ry = Math.floor(fl.y) - 1; put(Math.floor(x), ry, 'v', tone, 1, 1, false); break; }
+        if (!turned && Math.abs(vx) / 2 < 1) {
+          // 剩下的水平飄移不到一格：從這裡開始直直往下
+          turned = true; const lx = Math.floor(x), ly = Math.floor(y);
+          put(lx, ly, '+', tone, 1, 1, false);
+          for (let j = 0; j < 2; j++) put(lx + (E.vx < 0 ? -5 : 2) + j * 2, ly, '往下'[j], tone, 0.85, 2, false);
+          nextDot = t + 0.05; continue;
+        }
+        if (t >= nextDot) { nextDot += turned ? 0.035 : 0.05; put(Math.floor(x), Math.floor(y), turned ? ':' : '·', tone, turned ? 0.4 : 0.55, 1, false); }
+      }
+    }
+  }
+  function rotMonitor(p) {
+    p.rot = ((p.rot || 0) + 1) % 4;
+    if (p.det) { const d = sim.byId(st(), p.det), P = d && detSlot(d, p); if (P) { p.x = P.x; p.y = P.y; } else delete p.det; }
+    clampPart(p); S.born[p.id] = performance.now(); store.dirty(); fire('portal:rotate', { p }); say(`${pname(p)} ${MON_ROT[p.rot]}${p.det ? '' : ''}`);
+  }
   function rotateOut(p) {
     p.out = { down: 'left', left: 'right', right: 'down' }[p.out || 'down'];
     clampPart(p); S.born[p.id] = performance.now(); store.dirty();
@@ -2981,7 +3725,9 @@
   }
   // 只記場景（零件、輸送帶、文字）的變化；電池、任務、時鐘的計時不算在內
   const U_SKIP = new Set(['slots', 'link', 'state', 'endAt', 'remain']);
-  const uClean = (p, skip) => { const o = {}; for (const k in p) if (k[0] !== '_' && !(skip && U_SKIP.has(k))) o[k] = p[k]; return o; };
+  // 貓咪自己走動、工作站的次數不算一步（不然每一格都會變成一步復原）
+  const uMove = (p, k) => (p.type === 'cat' && (k === 'x' || k === 'y')) || (p.type === 'ws' && (k === 'count' || k === 'at' || k === 'rot'));
+  const uClean = (p, skip) => { const o = {}; for (const k in p) if (k[0] !== '_' && !(skip && (U_SKIP.has(k) || uMove(p, k)))) o[k] = p[k]; return o; };
   const uSnap = () => ({ full: JSON.stringify(st().parts.map(p => uClean(p))), sig: JSON.stringify(st().parts.map(p => uClean(p, true))) });
   // 復原的通用機制在 js/undo.js（只認快照，不認零件）；這裡告訴它怎麼拍快照、怎麼套回去
   const history = WS.makeUndo({ snap: uSnap, apply: snap => uApply(snap), busy: () => !!(S.drag || S.edit), limit: 80 });
@@ -3095,12 +3841,13 @@
   function partRect(p) {
     const s = st();
     if (p.type === 'belt') return null;
+    if (NEWT.includes(p.type)) return nRect(p);
     if (p.type === 'lift') { const { T, B } = sim.liftBelts(s, p, null), mx = p.x + p.w / 2; return { x0: p.x, x1: p.x + p.w - 1, y0: T ? Math.floor(sim.yAt(T, mx) ?? p.y) : p.y, y1: B ? Math.floor(sim.yAt(B, mx) ?? p.y) : p.y }; }
     if (p.type === 'box') { const G = sim.boxGeo(p, sim.boxCount(s, p)); return { x0: G.left, x1: G.right, y0: G.top, y1: G.bottom }; }
     if (p.type === 'gen') { const b = bbox(p); return { x0: b.x0, x1: b.x1, y0: p.y, y1: p.y + 2 }; }
     if (p.type === 'rocket') return { x0: p.x, x1: p.x + RK_W - 1, y0: p.y - 1, y1: p.y + 1 };
     if (p.type === 'fx') return { x0: p.x, x1: p.x + FX_W - 1, y0: p.y, y1: p.y + 1 };
-    if (p.type === 'monitor') return { x0: p.x, x1: p.x + MON_W - 1, y0: p.y, y1: p.y + 2 };
+    if (p.type === 'monitor') { const D = monDim(p); return { x0: p.x, x1: p.x + D.w - 1, y0: p.y, y1: p.y + D.h - 1 }; }
     if (p.type === 'det') { const n = detLen(p); return p.rot ? { x0: p.x, x1: p.x, y0: p.y, y1: p.y + n - 1 } : { x0: p.x, x1: p.x + n - 1, y0: p.y, y1: p.y }; }
     if (p.type === 'stand') return { x0: p.x, x1: p.x + STAND_W - 1, y0: p.y, y1: standFoot(p) };
     if (p.type === 'filt') return { x0: p.x, x1: p.x + FILT_W - 1, y0: p.y, y1: p.y };
@@ -3231,10 +3978,11 @@
       else { const half = (S.hover === it.id ? cells(capsuleText(it)).reduce((a, q) => a + q.w, 0) : 6) * S.cw / 2; if (segDist(px, py, G.cx - G.tx * half, G.cy - G.ty * half, G.cx + G.tx * half, G.cy + G.ty * half) < S.chh * 0.7) return { kind: 'item', it }; }
     }
     const ix = Math.floor(c.x), iy = Math.floor(c.y), P = s.parts;
+    for (const q of P) if (q.type === 'cat' || q.type === 'ws' || q.type === 'focus' || q.type === 'trash' || q.type === 'shk') { const r = nRect(q); if (ix >= r.x0 && ix <= r.x1 && iy >= r.y0 && iy <= r.y1) return { kind: 'part', p: q }; }
     for (const q of P) if (q.type === 'button' && iy === q.y && ix >= q.x - 1 && ix <= q.x + 1) return { kind: 'part', p: q };
     for (const q of P) if (q.type === 'rocket' && ix >= q.x && ix < q.x + RK_W && iy >= q.y - 1 && iy <= q.y + 1) return { kind: 'part', p: q };
     for (const q of P) if (q.type === 'fx' && ix >= q.x && ix < q.x + FX_W && iy >= q.y && iy <= q.y + 1) return { kind: 'part', p: q };
-    for (const q of P) if (q.type === 'monitor' && ix >= q.x && ix < q.x + MON_W && iy >= q.y && iy <= q.y + 2) return { kind: 'part', p: q };
+    for (const q of P) if (q.type === 'monitor' && ix >= q.x && ix < q.x + monDim(q).w && iy >= q.y && iy < q.y + monDim(q).h) return { kind: 'part', p: q };
     for (const q of P) if (q.type === 'filt' && iy === q.y && ix >= q.x - 1 && ix <= q.x + FILT_W) return { kind: 'part', p: q };
     for (const q of P) if (q.type === 'claw') { const r = partRect(q); if (ix >= r.x0 && ix <= r.x1 && iy >= r.y0 && iy <= r.y1) return { kind: 'part', p: q }; }
     for (const q of P) if (q.type === 'rail' && railHit(q, c)) return { kind: 'part', p: q };
@@ -3255,6 +4003,7 @@
     for (const q of P) if (q.type === 'text' && !(S.edit && S.edit.id === q.id)) { const z = textSize(q); if (ix >= q.x && ix < q.x + z.w && iy >= q.y && iy < q.y + z.h) return { kind: 'part', p: q }; }
     for (const q of P) if (q.type === 'clock' && ix >= q.x && ix < q.x + CLK_W && iy >= q.y && iy < q.y + CLK_H) return { kind: 'part', p: q };
     for (const q of P) if (q.type === 'charger' && ix >= q.x && ix < q.x + CH_W && iy >= q.y && iy <= q.y + CH_H) return { kind: 'part', p: q };
+    for (const q of P) if (q.type === 'pool' || q.type === 'tree') { const r = nRect(q); if (ix >= r.x0 && ix <= r.x1 && iy >= r.y0 && iy <= r.y1) return { kind: 'part', p: q }; }
     for (const b of P) if (b.type === 'belt') { const G = gm.m.get(b.id); if (G && segDist(px, py, sx(G.x0), sy(G.y0), sx(G.x1), sy(G.y1)) < S.chh * 0.45) return { kind: 'part', p: b }; }
     return null;
   }
@@ -3305,6 +4054,7 @@
       if (p && R) { if (!setClawMark(p, w, c.x) && Math.abs(Math.round(c.x - 1.5) - p[w === 'a' ? 'b' : 'a']) < 2) { say('夾和放不能在同一個位置', 'warn'); S.sel = { kind: 'part', id: p.id }; return; } fire('ui:toggle', { on: true }); say(`${pname(p)}：${w === 'a' ? '在這裡夾' : '在這裡放'}`); S.sel = { kind: 'part', id: p.id }; }
       return;
     }
+    if (S.shkLink && !e.shiftKey) { shkLinkClick(h); S.drag = null; return; }
     const mFrom = S.linkMode && S.link && sim.byId(st(), S.link.from);
     if (mFrom && mFrom.type === 'monitor' && !e.shiftKey) {
       const tgt = h && h.kind === 'part' && WHEN[h.p.type] ? h.p : (slotBatteryAt(c) || {}).c;
@@ -3440,6 +4190,7 @@
     const p = d.p;
     // 按鈕：點一下就是按下去；拖完不選取（刪除用右鍵）
     if (p.type === 'button') { if (d.moved) { S.sel = null; fire('part:drop', { p }); snapCheck(p); } else pressButton(p); return; }
+    if (!d.moved && d.kind === 'part' && (p.type === 'ws' || p.type === 'focus' || p.type === 'cat' || p.type === 'shk' || p.type === 'tree')) { S.sel = { kind: 'part', id: p.id }; if (p.type === 'tree') { p.big = !p.big; store.dirty(); } else if (p.type === 'shk') { if (!shkPulse(p, true, true)) say('要貼著地圖最外框才會震', 'warn'); } else if (p.type === 'ws') runWs(p); else if (p.type === 'focus') setFocus(p, !p.on); else petCat(p); return; }
     if (d.kind === 'detw') { S.sel = { kind: 'part', id: p.id }; if (d.moved) say(`${pname(p)} 長 ${detLen(p)}`); return; }
     if (d.kind === 'standh') { S.sel = { kind: 'part', id: p.id }; if (d.moved) say(`${pname(p)} 高 ${standH(p)}`); return; }
     if (d.kind === 'clawmk') { S.sel = { kind: 'part', id: p.id }; if (d.moved) say(`${pname(p)}：${d.which === 'a' ? '夾的位置' : '放的位置'}改好了`); return; }
@@ -3483,6 +4234,7 @@
     e.preventDefault(); updateOrigin();
     // 只有按鈕用右鍵刪除
     const h = hitTest(e, toCell(e));
+    if (h && h.kind === 'part' && h.p.type === 'ws') { S.sel = { kind: 'part', id: h.p.id }; openWs(h.p); return; }
     if (h && h.kind === 'part' && h.p.type === 'button') { const keep = S.sel; deletePart(h.p); if (keep && keep.id !== h.p.id) S.sel = keep; say('刪除按鈕'); return; }
     showCtx(e.clientX, e.clientY);
   });
@@ -3564,7 +4316,7 @@
     }
     if (t === 'box') for (const o of s.parts) if (o.type === 'outlet' && !s.parts.some(b => b.type === 'box' && b !== p && sim.boxOutlet(s, b) === o)) R(o.x, o.x + 4, o.y - 1, o.y - 1, { px: o.x + 2, py: o.y - 1 });
     if (t === 'button') for (const h of s.parts) { const P = btnSlot(h); if (P && !s.parts.some(q => q.type === 'button' && q !== p && q.host === h.id)) R(P.x, P.x, P.y, P.y, { px: P.x, py: P.y }); }
-    if (t === 'monitor') for (const d of s.parts) if (d.type === 'det') { const m = detMon(d); if (!m || m === p) { const P = detSlot(d); R(P.x, P.x + MON_W - 1, P.y, P.y + 2, { px: P.x, py: P.y }); } }
+    if (t === 'monitor') for (const d of s.parts) if (d.type === 'det') { const m = detMon(d); if (!m || m === p) { const P = detSlot(d, p), D = monDim(p); if (P) R(P.x, P.x + D.w - 1, P.y, P.y + D.h - 1, { px: P.x, py: P.y }); } }
     if (t === 'filt') for (const b of s.parts) if (b.type === 'box' && !sim.boxOutlet(s, b) && !s.parts.some(q => q.type === 'filt' && q !== p && q.box === b.id)) { const P = filtSlot(b); R(P.x, P.x + FILT_W - 1, P.y, P.y, { px: P.x, py: P.y }); }
     if (t === 'stand') for (const q of s.parts) if (q.type === 'stand' && q !== p) {
       const f = standFoot(q);
@@ -3630,7 +4382,7 @@
     det: '東西穿過去就偵測到；上面接監測器', filt: '裝在箱子正下方照種類分邊輸出，或裝在夾子上決定夾什麼', outlet: '任務電池從這裡出發', charger: '電池放上來充電，一格一個子任務',
     box: '暫存東西；疊在派發點上會自己放出去', stand: '電池插在上面展示；並排會拼起來，可以調高度', clock: '倒數計時，或連到電池上計時', gen: '一直生成石頭或假能量塊',
     rocket: '中間放按鈕，或貼著監測器，發射', fx: '按按鈕或收到訊號就放煙花或音效', text: '寫字；貼著監測器變成程式或顯示板', rock: '測試用的石頭',
-    fbat: '測試用的電池，吃假能量塊', rail: '夾子的軌道；拖兩端調長度', pad: '貼在輸送帶上，東西會停在上面等夾子夾走，後面的排隊', comb: '收充滿或已完成的任務電池，湊滿 5 顆合成脈波方塊', frame: '放進脈波方塊，能量用完前一直發出脈波', beacon: '電池碰到就裝上、燈塔亮起來，電慢慢用完；沒電時可以送訊號叫夾子來換', claw: '放在平臺上，在設定的位置夾起東西、搬到另一個位置放下；可以從箱子裡夾', fe: '餵給充電座上的假電池',
+    fbat: '測試用的電池，吃假能量塊', cat: '陪你的貓咪：會散步、跳上平臺、睡覺，點一下摸摸牠', tree: '種一棵樹；可以切換大小，長大的樹貓咪最喜歡', pool: '養魚的泳池（0～2 條），可以調大小', trash: '放在場上或蓋在輸送帶上，碰到的東西跟掉進虛空一樣', ws: '大按鈕：左鍵照設定新增任務，右鍵打開設定', focus: '專注模式：畫面變暗、音效關掉，只留時鐘和充電座', shk: '貼著地圖最外框，震的時候亂碼沿著外框擴散；可以連效果生成器', kit: '組裝好的短輸送帶：兩個轉軸、一條輸送帶、一台馬達，一次放好', rail: '夾子的軌道；拖兩端調長度', pad: '貼在輸送帶上，東西會停在上面等夾子夾走，後面的排隊', comb: '收充滿或已完成的任務電池，湊滿 5 顆合成脈波方塊', frame: '放進脈波方塊，能量用完前一直發出脈波', beacon: '電池碰到就裝上、燈塔亮起來，電慢慢用完；沒電時可以送訊號叫夾子來換', claw: '放在平臺上，在設定的位置夾起東西、搬到另一個位置放下；可以從箱子裡夾', fe: '餵給充電座上的假電池',
   };
   const LIFT_PV = [['  ====', 'text'], ['  [^]', 'gold'], ['  [^]', 'gold'], ['====', 'text']];
   function previewHTML(type) {
@@ -3641,6 +4393,10 @@
     }
     if (type==='rock') return '<span style="display:inline-flex;width:1.15em;height:1.15em;vertical-align:middle">'+[1,.8,.6].map(k=>'<span style="flex:1;background:'+col('mineral',k)+'"></span>').join('')+'</span>';
     const esc = c => (c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '&' ? '&amp;' : c);
+    if (type === 'shk') {
+      const sp = (t, c) => `<span style="color:${col(t, 0.9)}">${c}</span>`, gb = ['%#?', '┊&*', '#/%'], body = ['───┐', '≋≋≋│', '───┘'];
+      return body.map((b, i) => [...gb[i]].map((c, j) => sp(['mint', 'violet', 'amethyst'][(i + j) % 3], c)).join('') + sp('rain', '│') + sp('steel', '▐') + sp(i === 1 ? 'amethyst' : 'violet', b)).join('\n');
+    }
     if (type === 'lift') return LIFT_PV.map(([t, tone]) => `<span style="color:${col(tone, 0.9)}">${[...t].map(esc).join('')}</span>`).join('\n');
     let L;
     try { const p = { ...(template(type) || { type }), id: '__tp', x: 4, y: 4, ...(type === 'text' ? { text: '寫點什麼' } : {}) }; L = partCells(p, performance.now(), null); }
@@ -3656,6 +4412,7 @@
   const tprev = $('tprev');
   function showPreview(btn) {
     if (S.placing || !tprev) return;
+    S.pvBtn = btn;
     const type = btn.dataset.type, html = previewHTML(type);
     tprev.querySelector('.tpg').innerHTML = html; tprev.querySelector('.tpg').hidden = !html;
     const name = btn.textContent.trim();
@@ -3667,7 +4424,11 @@
     tprev.style.left = Math.min(innerWidth - w - 8, b.right + 18) + 'px';
     tprev.style.top = clamp(b.top + b.height / 2 - h / 2, 8, innerHeight - h - 8) + 'px';
   }
-  const hidePreview = () => { if (tprev) tprev.hidden = true; };
+  const hidePreview = () => { if (tprev) tprev.hidden = true; S.pvBtn = null; };
+  // 保險：瀏覽器有時候漏掉「滑鼠離開」（直接移出視窗、按鈕被收起來、切換專注模式），預覽就一直掛著；定時檢查滑鼠還在不在按鈕上
+  setInterval(() => { if (tprev && !tprev.hidden && (!S.pvBtn || !S.pvBtn.isConnected || !S.pvBtn.offsetParent || !S.pvBtn.matches(':hover'))) hidePreview(); }, 200);
+  window.addEventListener('blur', () => hidePreview());
+  document.addEventListener('pointerout', e => { if (!e.relatedTarget) hidePreview(); });
   for (const btn of document.querySelectorAll('.tool')) {
     btn.addEventListener('pointerenter', () => showPreview(btn));
     btn.addEventListener('pointerleave', hidePreview);
@@ -3685,6 +4446,7 @@
       if (!it) { S.sel = null; return inspectorModel(); }
       if (it.kind === 'rock' && it.fe) return { desc: '假能量塊 · 測試用 · 丟進插著假電池的充電座，照插槽順序充電', acts: [{ act: 'drop', label: '刪除', cls: 'no' }] };
       if (it.kind === 'rock') return { desc: '石頭 · 測試用，沒有作用', acts: [{ act: 'drop', label: '刪除', cls: 'no' }] };
+      if (it.kind === 'cube') { const c = it.cube || { n: 0, ms: 0 }, pw = powOf(it); return { desc: `脈波方塊 · ${c.n} 個任務 · ${durLong(c.ms || 0)} · ${pw > 0 ? `能量 ${Math.round(pw * 100)}%` : '能量用完'}${it.frame ? ' · 在脈波框架裡' : it.box ? ' · 在箱子裡' : ''}${c.titles && c.titles.length ? ' · ' + c.titles.map(x => short(x, 8)).join('、') : ''}`, acts: [{ act: 'home', label: '收到「完成」' }] }; }
       { const ft = store.task(it.task); if (ft && ft.fake) return { desc: `${ft.title} · ${store.level(ft) * 10}% · 測試用${ft.rust ? ' · 生鏽中' : ''}${it.stand ? ' · 插在展示架上' : ''}`, acts: [{ act: 'frust', label: '生鏽', on: !!ft.rust }, { act: 'drop', label: '刪除', cls: 'no' }] }; }
       const t = store.task(it.task), sb = store.sub(t, it.sub);
       const rs = rustOf(t) ? ` · 過期 ${Math.max(1, Math.floor((Date.now() - Date.parse(t.due)) / 3600e3))} 小時，生鏽中` : '';
@@ -3709,16 +4471,33 @@
       const k = p.kind || 'battery';
       return { desc: `${pname(p)} · 裝在${pname(sim.byId(s, p.claw))}上：只夾${(FILT_K.find(x => x[0] === k) || [0, '?'])[1]}`, acts: [...FILT_K.map(([id, n]) => ({ act: 'fk:' + id, label: n, on: k === id })), del] };
     }
+    if (p.type === 'filt' && p.belt && !p.box && !p.claw) {
+      const k = p.kind || 'battery', by = p.by || 'pass', bn = p.bn || 'down';
+      return { desc: `${pname(p)} · 蓋在輸送帶上，東西經過中間時分開 · ${(FILT_K.find(x => x[0] === k) || [0, '?'])[1]}：${FB_OUT[by]}，其他：${FB_OUT[bn]}（往下的會從這裡直直掉下去，適合當垃圾分類）`,
+        acts: [...FILT_K.map(([id, n]) => ({ act: 'fk:' + id, label: n, on: k === id })), ...Object.entries(FB_OUT).map(([d, n]) => ({ act: 'fby:' + d, label: n, on: by === d })), ...Object.entries(FB_OUT).map(([d, n]) => ({ act: 'fbn:' + d, label: n, on: bn === d })), del] };
+    }
     if (p.type === 'filt') {
       const b = p.box && sim.byId(s, p.box), k = p.kind || 'battery', yes = p.yes || 'left', no = p.no || 'right';
-      return { desc: `${pname(p)} · ${b ? `裝在${pname(b)}下面，會自己一個一個分出去` : '還沒裝上（拖到箱子正下方）'} · ${(FILT_K.find(x => x[0] === k) || [0, '?'])[1]}：${FILT_OUT[yes]}，其他：${FILT_OUT[no]}`,
-        acts: [...FILT_K.map(([id, n]) => ({ act: 'fk:' + id, label: n, on: k === id })), ...Object.entries(FILT_OUT).map(([d, n]) => ({ act: 'fy:' + d, label: n, on: yes === d })), ...Object.entries(FILT_OUT).map(([d, n]) => ({ act: 'fn:' + d, label: n, on: no === d })), del] };
+      return { desc: `${pname(p)} · ${b ? `裝在${pname(b)}下面，會自己一個一個分出去` : '還沒裝上（拖到箱子正下方、夾子上，或蓋在輸送帶上）'} · ${(FILT_K.find(x => x[0] === k) || [0, '?'])[1]}：${FILT_OUT[yes]}，其他：${FILT_OUT[no]}`,
+        acts: [...FILT_K.map(([id, n]) => ({ act: 'fk:' + id, label: n, on: k === id })), ...Object.entries(FILT_OUT).map(([d, n]) => ({ act: 'fy:' + d, label: n, on: yes === d })), ...Object.entries(FILT_OUT).map(([d, n]) => ({ act: 'fn:' + d, label: n, on: no === d })), { act: 'fen', label: '開著', on: !p.off }, { act: 'fdis', label: '關著', on: !!p.off }, del] };
     }
     if (p.type === 'comb') {
       const its = combItems(p).filter(Boolean), out = p.out || 'down';
       return { desc: `${pname(p)} · ${its.length}/${CB_N} 顆任務電池${p._fuse ? ' · 合成中…' : its.length ? '：' + its.map(i => short((store.task(i.task) || {}).title || '?', 8)).join('、') : ''} · 湊滿 ${CB_N} 顆合成脈波方塊（用過的電池不能再用） · 電池與方塊出口${OUT_T[out]}`,
         acts: [{ act: 'cbo:down', label: '下', on: out === 'down' }, { act: 'cbo:left', label: '左', on: out === 'left' }, { act: 'cbo:right', label: '右', on: out === 'right' }, ...(its.length && !p._fuse ? [{ act: 'cbx', label: '退出電池' }] : []), del] };
     }
+    if (p.type === 'shk') {
+      const side = shkSide(p), L = S.shkLink && S.shkLink.from === p.id, fxs = (p.fx || []).map(id => sim.byId(s, id)).filter(Boolean), md = p.mode || 'auto';
+      return { desc: `${pname(p)} · ${side ? `貼著${{ l: '左', r: '右', t: '上', b: '下' }[side]}邊的外框` : '沒貼著外框（拖到地圖最外圈的牆邊才會震）'} · ${md === 'auto' ? '一直輕輕震，觸發時大震' : '只在觸發時震'} · ${fxs.length ? '連著 ' + fxs.map(pname).join('、') + '（互相觸發）' : '還沒連效果生成器'}`,
+        acts: [{ act: 'shk', label: '震一下' }, { act: 'sm:auto', label: '一直震', on: md === 'auto' }, { act: 'sm:trig', label: '觸發才震', on: md === 'trig' }, ...SHK_R.map(([r, l]) => ({ act: 'sr:' + r, label: l, on: (p.range ?? 30) === r })),
+          L ? { act: 'shkdone', label: '點效果生成器…（完成）', on: true } : { act: 'shklink', label: '連接效果生成器…' }, ...(fxs.length ? [{ act: 'shkclr', label: '全部拆掉' }] : []), del] };
+    }
+    if (p.type === 'cat') { const C = catC(p); return { desc: `${pname(p)} · ${CAT_STATE[C ? C.mode : 'sit'] || '發呆'}${C && C.strug ? '（輸送帶太快，走不過去）' : ''} · 點一下摸摸牠；掉進虛空要重新放一隻`, acts: [{ act: 'pet', label: '摸摸' }, { act: 'meow', label: '叫一聲' }, del] }; }
+    if (p.type === 'tree') return { desc: `${pname(p)} · 點一下切換大小 · ${p.big ? '長大了：貓咪很喜歡來這裡睡覺，一睡就很久' : p.hv !== false ? '小樹（滑鼠移過去會長一點）' : '小樹'}`, acts: [{ act: 'tsz:s', label: '小', on: !p.big }, { act: 'tsz:b', label: '大', on: !!p.big }, { act: 'thv', label: '滑鼠移過去變中', on: p.hv !== false }, del] };
+    if (p.type === 'pool') return { desc: `${pname(p)} · ${p.w || 16}×${p.h || 4} · ${p.fish ?? 1} 條魚`, acts: [0, 1, 2].map(n => ({ act: 'pf:' + n, label: n + ' 條', on: (p.fish ?? 1) === n })).concat([{ act: 'pw-', label: '窄一點' }, { act: 'pw+', label: '寬一點' }, { act: 'ph-', label: '淺一點' }, { act: 'ph+', label: '深一點' }, del]) };
+    if (p.type === 'trash') return { desc: `${pname(p)} · ${p.belt ? '蓋在輸送帶上' : '放在場上（拖到輸送帶上會蓋上去）'} · 碰到的東西跟掉進虛空一樣：任務電池回到任務清單、脈波方塊回到「完成」、石頭消失`, acts: [del] };
+    if (p.type === 'ws') { const c = wsCfg(p); return { desc: `${pname(p)}${p.name ? '「' + p.name + '」' : ''} · ${c.tpl.length} 個任務範本，${{ all: '每次全部新增', one: '每次輪流一個', rand: '每次隨機一個' }[c.mode]} · 已執行 ${p.count || 0} 次 · 左鍵執行、右鍵設定`, acts: [{ act: 'wsrun', label: '執行' }, { act: 'wsopen', label: '設定…' }, del] }; }
+    if (p.type === 'focus') return { desc: `${pname(p)} · ${p.on ? '專注中：畫面變暗、音效關掉（音樂照常）' : '點一下進入專注模式'}`, acts: [{ act: 'fcs', label: p.on ? '結束專注' : '開始專注', on: !!p.on }, del] };
     if (p.type === 'frame') {
       const it = frameCube(p), pw = it ? powOf(it) : 0, rate = p.rate || 60;
       return { desc: `${pname(p)} · ${it ? (pw > 0 ? `脈波中 · 還有 ${durText(pw * cubeDur(it, p))} · 方塊帶著 ${it.cube ? it.cube.n : 0} 個任務、${durLong(it.cube ? it.cube.ms : 0)}` : '方塊能量用完了：新的方塊碰到會換掉它，夾子也可以夾走') : '空的：把脈波方塊放進來就會開始'}`,
@@ -3804,14 +4583,14 @@
     if (p.type === 'monitor') {
       const c = p.link && sim.byId(s, p.link), d = p.det && sim.byId(s, p.det), rx = receivers(p), linking = S.linkMode && S.link && S.link.from === p.id, w = whenOf(p, c);
       const rules = progOf(p).reduce((a, t) => a + parseProg(t.text).filter(r => r.kind === 'rule').length, 0);
-      const src = [d ? `接在${pname(d)}上（${rules ? `照程式 ${rules} 條規則` : '每個東西通過都送訊號'}）` : '', c ? `看著${pname(c)}，${w === 'n' ? `滿 ${p.n || 5} 個時` : whenLabel(c, w)}送訊號` : ''].filter(Boolean).join(' · ') || '還沒看著任何零件，也沒接檢測機';
-      const rxs = rx.length ? '收訊號：' + rx.map(q => `${pname(q)}（${rxLabel(q)}）`).join('、') : '旁邊沒有會收訊號的零件（效果生成器、火箭炮、箱子、生成器、馬達、時鐘、傳送門、彈射器、加速模塊、升降機，貼著放）';
+      const src = [d ? `接在${pname(d)}上（${rules ? `照程式 ${rules} 條規則` : '每個東西通過都送訊號'}）` : '', c ? (w === 'lvl' ? `看著${pname(c)}：≥ ${p.n || 5} 個送「開」、少於 ${p.n || 5} 個送「關」（旁邊的篩選器照著開關）` : `看著${pname(c)}，${w === 'n' ? `滿 ${p.n || 5} 個時` : whenLabel(c, w)}送訊號`) : ''].filter(Boolean).join(' · ') || '還沒看著任何零件，也沒接檢測機';
+      const rxs = rx.length ? '收訊號：' + rx.map(q => `${pname(q)}（${rxLabel(q)}）`).join('、') : '旁邊沒有會收訊號的零件（震框機、篩選器、工作站、效果生成器、火箭炮、箱子、生成器、馬達、時鐘、傳送門、彈射器、加速模塊、升降機，貼著放）';
       return {
         desc: `${pname(p)} · ${src} · ${rxs}`,
         acts: [linking ? { act: 'unlink', label: '點要看著的零件…', on: true } : { act: 'link', label: c ? '換一個看' : '看著…' }, ...(c ? [{ act: 'mnunlink', label: '解除' }] : []),
           ...(c && WHEN[c.type] ? WHEN[c.type].map(([k, l]) => ({ act: 'mw' + k, label: l, on: w === k })) : []),
-          ...(c && w === 'n' ? [{ act: 'mn-', label: '少一個' }, { act: 'mn+', label: '多一個' }] : []),
-          { act: 'mntest', label: '送出訊號' }, ...(d ? [{ act: 'prog', label: '程式寫法' }] : []), del]
+          ...(c && (w === 'n' || w === 'lvl') ? [{ act: 'mn-', label: '少一個' }, { act: 'mn+', label: '多一個' }] : []),
+          { act: 'mntest', label: '送出訊號' }, ...(d ? [{ act: 'prog', label: '程式寫法' }] : []), { act: 'mrot', label: '旋轉（R）' }, del]
       };
     }
     if (p.type === 'det') {
@@ -3826,7 +4605,7 @@
         acts: [{ act: 'fxfw', label: '煙花', on: !sm }, { act: 'fxsnd', label: '音效', on: sm },
           ...(sm ? FX_SND.map(([k, l]) => ({ act: 'fs:' + k, label: l, on: (p.snd || 'ding') === k })) : []),
           ...(sm ? FX_PITCH.map(([k, l]) => ({ act: 'fp:' + k, label: l, on: (p.pitch || 0) === k })) : []),
-          { act: 'fxtest', label: sm ? '試聽' : '放一次' }, del] };
+          { act: 'fxtest', label: sm ? '試聽' : '放一次' }, S.shkLink && S.shkLink.from === p.id ? { act: 'shkdone', label: '點震框機…（完成）', on: true } : { act: 'shklink', label: `連接震框機…${(n => n ? `（${n}）` : '')(s.parts.filter(q => q.type === 'shk' && (q.fx || []).includes(p.id)).length)}` }, del] };
     }
     if (p.type === 'catapult') return { desc: `${pname(p)}${p.belt ? ' · 貼在輸送帶' : ''}${p.role === 'L' ? ' · 東西進杯子就彈出去' : ' · 飛到這裡'}${isOff(p) ? ' · 關閉中' : ''}`, acts: [{ act: 'poff', label: '關閉', on: isOff(p) }, del] };
     if (p.type === 'lift') {
@@ -3841,11 +4620,12 @@
   }
   // 零件設定：第一行名字＋刪除，第二行狀態，下面每一類選項自己一行、前面有小標
   const ACT_G = [
-    [/^fxtest$/, '測試'], [/^fs:/, '聲音'], [/^fp:/, '音高'], [/^(link|unlink|mnunlink|cunlink)$/, '連接'], [/^mw/, '時機'], [/^mn[-+]$/, '數量'], [/^tframe$/, '外框'], [/^clp/, '位置'], [/^pd:/, '狀態'], [/^bd:/, '一顆亮多久'], [/^cbo:/, '出口'], [/^cbx$/, '電池'], [/^fr:/, '運行時間'], [/^fo:/, '退出方向'], [/^frx$/, '方塊'], [/^bx:/, '退出方向'], [/^bout$/, '電池'], [/^xg:/, '開關'], [/^xr:/, '收到訊號'], [/^cm:/, '運轉'], [/^clgo$/, '測試'], [/^railw/, '長度'], [/^poff$/, '開關'], [/^mntest$/, '測試'], [/^prog$/, '程式'],
+    [/^sm:/, '模式'], [/^sr:/, '擴散範圍'], [/^shk(link|done|clr)$/, '連接'], [/^shk$/, '測試'], [/^f(en|dis)$/, '開關'], [/^tsz:/, '大小'], [/^thv$/, '滑鼠'], [/^pf:/, '魚'], [/^p[wh][-+]$/, '大小'], [/^ws(run|open)$/, '工作站'], [/^fcs$/, '專注'], [/^(pet|meow)$/, '互動'],
+    [/^fxtest$/, '測試'], [/^fs:/, '聲音'], [/^fp:/, '音高'], [/^(link|unlink|mnunlink|cunlink)$/, '連接'], [/^mw/, '時機'], [/^mn[-+]$/, '數量'], [/^mrot$/, '方向'], [/^tframe$/, '外框'], [/^clp/, '位置'], [/^pd:/, '狀態'], [/^bd:/, '一顆亮多久'], [/^cbo:/, '出口'], [/^cbx$/, '電池'], [/^fr:/, '運行時間'], [/^fo:/, '退出方向'], [/^frx$/, '方塊'], [/^bx:/, '退出方向'], [/^bout$/, '電池'], [/^xg:/, '開關'], [/^xr:/, '收到訊號'], [/^cm:/, '運轉'], [/^clgo$/, '測試'], [/^railw/, '長度'], [/^poff$/, '開關'], [/^mntest$/, '測試'], [/^prog$/, '程式'],
     [/^dir-?\d/, '方向'], [/^ldir/, '方向'], [/^(rot|rotout|detrot)$/, '擺放'], [/^detw/, '長度'], [/^lw/, '寬度'],
     [/^rkpos|^rkdir/, '模式'], [/^rkaim/, '瞄準'], [/^tedit$/, '文字'], [/^tc:/, '顏色'],
     [/^cack|^crun|^cpause|^creset/, '計時'], [/^cdur/, '時間'], [/^unload/, '電池'], [/^x(one|all|stop)$/, '放出'],
-    [/^frust$/, '狀態'], [/^mul/, '倍率'], [/^fk:/, '篩選'], [/^fy:/, '符合 →'], [/^fn:/, '其他 →'], [/^oach$/, '派出'], [/^sth/, '高度'], [/^gm/, '生成'], [/^gx:/, '收到訊號'], [/^g(on|off)$/, '運轉'], [/^fx/, '效果'], [/^(home|mcopy)$/, '']
+    [/^frust$/, '狀態'], [/^mul/, '倍率'], [/^fk:/, '篩選'], [/^fy:/, '符合 →'], [/^fn:/, '其他 →'], [/^fby:/, '符合 →'], [/^fbn:/, '其他 →'], [/^oach$/, '派出'], [/^sth/, '高度'], [/^gm/, '生成'], [/^gx:/, '收到訊號'], [/^g(on|off)$/, '運轉'], [/^fx/, '效果'], [/^(home|mcopy)$/, '']
   ];
   const actGroup = a => { for (const [re, g] of ACT_G) if (re.test(a)) return g; return ''; };
   const isDel = a => a === 'del' || a === 'mdel' || a === 'drop';
@@ -3895,7 +4675,7 @@
       t.rust = !t.rust; S.flash[t.id] = { from: 0, until: performance.now() + 500 }; store.dirty(); fire('ui:toggle', { on: t.rust });
       return;
     }
-    if (S.sel.kind === 'item') { const it = s.items.find(i => i.id === S.sel.id); if (it && a === 'home') { removeItem(it); S.sel = null; say('收回倉庫'); } else if (it && a === 'drop') { removeItem(it); S.sel = null; fire('item:delete', { it }); } return; }
+    if (S.sel.kind === 'item') { const it = s.items.find(i => i.id === S.sel.id); if (it && a === 'home') { if (it.kind === 'cube') loseCube(it, true); else { removeItem(it); say('收回倉庫'); } S.sel = null; } else if (it && a === 'drop') { removeItem(it); S.sel = null; fire('item:delete', { it }); } return; }
     const p = s.parts.find(q => q.id === S.sel.id); if (!p) return;
     if (a === 'del') deletePart(p);
     else if (a === 'rot') rotatePortal(p);
@@ -3913,13 +4693,31 @@
     else if (p.type === 'monitor' && a === 'mnunlink') { p.link = null; store.dirty(); fire('clock:unlink', { p }); say(`${pname(p)} 解除綁定`); }
     else if (p.type === 'monitor' && a.startsWith('mw')) { p.when = a.slice(2); store.dirty(); fire('ui:toggle', { on: true }); }
     else if (p.type === 'monitor' && a === 'mntest') monSignal(p);
+    else if (p.type === 'monitor' && a === 'mrot') rotMonitor(p);
     else if (p.type === 'monitor' && (a === 'mn-' || a === 'mn+')) { p.n = clamp((p.n || 5) + (a === 'mn+' ? 1 : -1), 1, 99); store.dirty(); fire('ui:toggle', { on: a === 'mn+' }); }
     else if ((p.type === 'portal' || p.type === 'catapult') && a === 'poff') { const e = entryOf(p); e.off = !e.off; store.dirty(); fire('ui:toggle', { on: !e.off }); }
     else if (a === 'prog') say(PROG_HELP, 'help');
+    else if (a === 'shklink' && (p.type === 'shk' || p.type === 'fx')) { S.shkLink = { from: p.id }; say(p.type === 'shk' ? '點效果生成器接上（再點一次拆掉）；點空白處或 Esc 結束' : '點震框機接上（再點一次拆掉）；點空白處或 Esc 結束'); }
+    else if (a === 'shkdone') S.shkLink = null;
+    else if (p.type === 'shk' && a === 'shk') { if (!shkPulse(p, true, true)) say('要貼著地圖最外框才會震', 'warn'); }
+    else if (p.type === 'shk' && a.startsWith('sm:')) { p.mode = a.slice(3); store.dirty(); fire('ui:toggle', { on: p.mode === 'auto' }); }
+    else if (p.type === 'shk' && a.startsWith('sr:')) { p.range = +a.slice(3); store.dirty(); shkPulse(p, true); }
+    else if (p.type === 'shk' && a === 'shkclr') { p.fx = []; store.dirty(); fire('clock:unlink', {}); }
+    else if (p.type === 'cat' && a === 'pet') petCat(p);
+    else if (p.type === 'cat' && a === 'meow') { const C = catC(p); if (C) { catSay(C, '喵～'); fire('kitty:meow', { p }); } }
+    else if (p.type === 'tree' && a.startsWith('tsz:')) { p.big = a === 'tsz:b'; store.dirty(); }
+    else if (p.type === 'tree' && a === 'thv') { if (p.hv === false) delete p.hv; else p.hv = false; store.dirty(); fire('ui:toggle', { on: p.hv !== false }); }
+    else if (p.type === 'pool' && a.startsWith('pf:')) { p.fish = +a.slice(3); store.dirty(); fire('ui:toggle', { on: p.fish > 0 }); }
+    else if (p.type === 'pool' && /^p[wh][-+]$/.test(a)) { if (a[1] === 'w') p.w = (p.w || 16) + (a[2] === '+' ? 2 : -2); else p.h = (p.h || 4) + (a[2] === '+' ? 1 : -1); clampPart(p); store.dirty(); S.born[p.id] = performance.now(); }
+    else if (p.type === 'ws' && a === 'wsrun') runWs(p);
+    else if (p.type === 'ws' && a === 'wsopen') openWs(p);
+    else if (p.type === 'focus' && a === 'fcs') setFocus(p, !p.on);
     else if (p.type === 'outlet' && a === 'oach') {
       if (!p.ach && !achHome().length) say('倉庫裡沒有已完成的電池可以派出', 'warn');
       else { p.ach = !p.ach; p._at = 0; p._sent = null; store.dirty(); fire('ui:toggle', { on: p.ach }); if (p.ach) say(`派發點 ${p.label}：派出已完成的電池`); }
     }
+    else if (p.type === 'filt' && (a === 'fen' || a === 'fdis')) { p.off = a === 'fdis'; store.dirty(); fire('ui:toggle', { on: !p.off }); say(`${pname(p)} ${p.off ? '關著：箱子裡的留著、輸送帶上的全部放行' : '開著'}`); }
+    else if (p.type === 'filt' && /^fb[yn]:/.test(a)) { const v = a.slice(4); if (a[2] === 'y') p.by = v; else p.bn = v; store.dirty(); fire('ui:toggle', { on: true }); }
     else if (p.type === 'filt' && /^f[kyn]:/.test(a)) {
       const v = a.slice(3); if (a[1] === 'k') p.kind = v; else if (a[1] === 'y') { p.yes = v; if (p.no === v && v !== 'none') p.no = v === 'right' ? 'left' : 'right'; } else { p.no = v; if (p.yes === v && v !== 'none') p.yes = v === 'left' ? 'right' : 'left'; }
       store.dirty(); fire('ui:toggle', { on: true });
@@ -4021,16 +4819,17 @@
   function renderWarehouse() {
     const T = store.state.tasks.filter(t => !t.fake), set = store.state.settings;
     const OS = outlets(), multi = OS.length > 1;
-    const sig = [S.tab, (store.state.lost || []).map(c => c.id).join(), S.tab === 'stats' ? Math.floor(Date.now() / 1000) + (S.statAsk || '') : '', [...S.open].join(), S.sel ? S.sel.id : '', S.delConfirm || '', set.smart, Math.floor(Date.now() / 60000), OS.map(o => o.id + o.label).join(),
+    const sig = [S.tab, (store.state.lost || []).map(c => c.id + (c.outlet || '')).join(), S.tab === 'stats' ? Math.floor(Date.now() / 1000) + (S.statAsk || '') : '', S.tab === 'rep' ? JSON.stringify(reps()) + Math.floor(Date.now() / 30000) : reps().length, [...S.open].join(), S.sel ? S.sel.id : '', S.delConfirm || '', set.smart, Math.floor(Date.now() / 60000), OS.map(o => o.id + o.label).join(),
       T.map(t => [t.id, t.title, t.pri, t.auto, t.due, t.done, t.achievedAt, batteryWhere(t), chargeSeed(t), multi ? (outletOf(t) || {}).id : '', t.subs.map(sb => sb.id + sb.title + sb.pri + sb.done + subWhere(t, sb)).join()].join('~')).join('\n')].join('|');
     if (sig === S.whSig) return;
     S.whSig = sig;
     const live = T.filter(t => !t.achievedAt), ach = T.filter(t => t.achievedAt);
     for (const b of document.querySelectorAll('#wh [data-tab]')) {
       b.classList.toggle('on', b.dataset.tab === S.tab);
-      setText(b, b.dataset.tab === 'tasks' ? `任務 ${live.length}` : b.dataset.tab === 'stats' ? '成就' : `完成 ${ach.length}`);
+      setText(b, b.dataset.tab === 'tasks' ? `任務 ${live.length}` : b.dataset.tab === 'stats' ? '成就' : b.dataset.tab === 'rep' ? `重複 ${reps().length}` : `完成 ${ach.length}`);
     }
-    $('cmd').hidden = S.tab !== 'tasks';
+    $('cmd').hidden = S.tab !== 'tasks' && S.tab !== 'rep';
+    $('cmdIn').setAttribute('aria-label', S.tab === 'rep' ? '新增重複任務' : '新增任務');
     const sb_ = $('smartBtn'); sb_.classList.toggle('on', set.smart); sb_.setAttribute('aria-pressed', set.smart);
     const ul = $('whList');
     ul.classList.toggle('multi', multi && S.tab === 'tasks');
@@ -4039,6 +4838,7 @@
     const fa = document.activeElement, fk = fa && ul.contains(fa) ? fa.dataset.k : null, fsel = fk && fa.type === 'text' ? fa.selectionStart : null;
     ul.textContent = '';
     if (S.tab === 'stats') { renderStats(ul); return; }
+    if (S.tab === 'rep') { S.repVals = vals; renderRepeats(ul); if (fk) { const f = ul.querySelector(`[data-k="${CSS.escape(fk)}"]`); if (f) f.focus({ preventScroll: true }); } return; }
     const dueOf = t => (t.due ? Date.parse(t.due) : Infinity);
     const list = S.tab === 'tasks'
       ? live.slice().sort((a, b) => store.pri(b) - store.pri(a) || dueOf(a) - dueOf(b) || (a.createdAt < b.createdAt ? -1 : 1))
@@ -4060,7 +4860,7 @@
         bat, ttl,
         ach ? blank() : solo ? bangEl('button', t.pri, '', { act: 'tpri', k: t.id + 'tpri' }) : bangEl('span', store.pri(t), 'ro'),
         dl ? mk('span', 'due ' + dl.cls, dl.text) : blank(),
-        withOutlet(t, ach, ach ? (w === 'home' ? blank() : mk('span', 'loc', LOC[w])) : w === 'slot' ? blank() : w === 'home' ? mk('button', 'br sm', '派送', { act: 'send', k: t.id + 'send' }) : mk('span', 'loc', LOC[w])));
+        withOutlet(t, ach && (w !== 'home' || !!t.fusedAt), ach ? (w === 'home' ? (t.fusedAt ? mk('span', 'loc', '已合成') : mk('button', 'br sm', '派送', { act: 'asend', k: t.id + 'asend' })) : mk('span', 'loc', LOC[w])) : w === 'slot' ? blank() : w === 'home' ? mk('button', 'br sm', '派送', { act: 'send', k: t.id + 'send' }) : mk('span', 'loc', LOC[w])));
       if (solo && !ach) row.children[3].setAttribute('aria-label', `優先度 ${t.pri}`);
       li.append(row);
       if (open) {
@@ -4121,6 +4921,7 @@
     switch (b.dataset.act) {
       case 'open': if (S.open.has(t.id)) S.open.delete(t.id); else S.open.add(t.id); break;
       case 'send': dispatchBattery(t); break;
+      case 'asend': dispatchAch(t); break;
       case 'outlet': { const os = outlets(), cur = outletOf(t), nx = os[(os.indexOf(cur) + 1) % os.length]; t.outlet = nx.id; store.dirty(); say(`${t.title} 之後從派發點 ${nx.label} 出發`); break; }
       case 'tdone': { const so = slotOf(t.id); if (so && so.sl.state === 'active' && !so.sl.sub) { t.spent = (t.spent || 0) + Date.now() - so.sl.startedAt; so.sl.state = null; so.sl.startedAt = null; } }
         t.done = !t.done; fire(t.done ? 'task:full' : 'task:revert', { task: t }); S.flash[t.id] = { from: 0, until: performance.now() + 700 }; store.log(t.done ? 'done' : 'undone', t.id); store.dirty(); revert(t); break;
@@ -4154,6 +4955,8 @@
   // 成就：重置要按兩次（3 秒內）
   $('whList').addEventListener('click', e => {
     const cb = e.target.closest('button[data-act="cubeout"]'); if (cb) { sendCube(cb.dataset.k); S.whSig = null; return; }
+    const co = e.target.closest('button[data-act="cubeoc"]');
+    if (co) { const c = lostCubes().find(x => x.id === co.dataset.k), os = outlets(); if (c && os.length) { const cur = os.find(q => q.id === c.outlet) || os[0], nx = os[(os.indexOf(cur) + 1) % os.length]; c.outlet = nx.id; store.dirty(); say(`這個脈波方塊之後從派發點 ${nx.label} 出發`); } S.whSig = null; return; }
     const b = e.target.closest('button[data-act="sreset"]'); if (!b) return;
     const k = b.dataset.k, now = performance.now();
     if (S.statAsk === k && now - S.statAskT < 3000) { const ss = stats(); ss[k] = 0; ss.since[k] = new Date().toISOString(); S.statAsk = null; store.dirty(); fire('ui:toggle', { on: false }); say('已重置'); }
@@ -4186,6 +4989,200 @@
     t.due = isNaN(ms) ? null : new Date(ms).toISOString(); store.dirty();
     if (t.due) say(`${t.title} 截止 ${inp.value.replace('T', ' ')}`);
   });
+  /* ---------- 重複任務：照設定的週期把任務加到「任務」；截止是「新增後幾天」 ---------- */
+  const REP_U = [['hour', '小時'], ['day', '天'], ['week', '週']];
+  const reps = () => store.state.repeats || (store.state.repeats = []);
+  const repStep = r => clamp(r.n || 1, 1, 999) * (r.unit === 'hour' ? 3600e3 : r.unit === 'week' ? 7 * 86400e3 : 86400e3);
+  function repFirst(r, now) {
+    if (r.unit === 'hour') return now + repStep(r);
+    const [hh, mm] = String(r.at || '09:00').split(':').map(Number), d = new Date(now);
+    d.setHours(hh || 0, mm || 0, 0, 0);
+    let t = d.getTime(); while (t <= now) t += 86400e3;
+    return t;
+  }
+  const z2 = v => String(v).padStart(2, '0');
+  const repEvery = r => (r.unit === 'hour' ? `每 ${r.n || 1} 小時` : `${r.unit === 'week' ? (r.n > 1 ? `每 ${r.n} 週` : '每週') : r.n > 1 ? `每 ${r.n} 天` : '每天'} ${r.at || '09:00'}`);
+  function repWhen(r) {
+    const t = Date.parse(r.next); if (isNaN(t)) return '';
+    const d = new Date(t), now = new Date(), same = d.toDateString() === now.toDateString();
+    return `下次 ${same ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`} ${z2(d.getHours())}:${z2(d.getMinutes())}`;
+  }
+  function repFire(r, manual) {
+    const res = store.addTask(r.title, r.pri || 0);
+    if (res.status === 'exists') { if (manual) say(`「${r.title}」還在任務裡沒完成，這次先跳過`, 'warn'); return false; }
+    if (res.status !== 'created') return false;
+    const t = res.task; t.rep = r.id; t.auto = !!r.auto; t.pri = r.pri || 0;
+    if (r.due > 0) t.due = new Date(Date.now() + r.due * 86400e3).toISOString();
+    const subs = String(r.subs || '').split(/[,，、\n]/).map(x => x.trim()).filter(Boolean);
+    if (subs.length) store.addSubs(t, expand(subs), r.pri || 0);
+    r.last = new Date().toISOString(); r.made = (r.made || 0) + 1;
+    fire('task:create', { task: t }); S.whSig = null; store.dirty();
+    say(`重複：+ ${t.title}${r.due > 0 ? ` · ${r.due} 天後截止` : ''}`, 'ok');
+    return true;
+  }
+  function tickRepeats() {
+    const now = Date.now();
+    for (const r of reps()) {
+      if (!r.on) continue;
+      let nx = Date.parse(r.next);
+      if (isNaN(nx)) { r.next = new Date(repFirst(r, now)).toISOString(); store.dirty(); continue; }
+      if (now < nx) continue;
+      repFire(r, false);
+      // 關著網頁錯過的那幾次只補一個，下一次排在未來
+      const step = repStep(r); while (nx <= now) nx += step;
+      if (r.unit !== 'hour') { const [hh, mm] = String(r.at || '09:00').split(':').map(Number), d = new Date(nx); d.setHours(hh || 0, mm || 0, 0, 0); nx = d.getTime(); while (nx <= now) nx += step; }
+      r.next = new Date(nx).toISOString(); store.dirty(); S.whSig = null;
+    }
+  }
+  setInterval(tickRepeats, 10000);
+  function addRepeat(raw) {
+    const line = raw.trim(); if (!line) return;
+    let [head, tail] = splitTS(line), pri = 0;
+    const m = head.match(/\s*(!{1,3})$/);
+    if (m) { pri = m[1].length; head = head.slice(0, m.index).trim(); }
+    const title = head.replace(/\s+/g, ' ').slice(0, 80); if (!title) return;
+    if (reps().some(r => store.norm(r.title) === store.norm(title))) { say(`已經有「${title}」這個重複任務`, 'warn'); return; }
+    const r = { id: 'rp' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), title, pri, subs: tail || '', n: 1, unit: 'day', at: '09:00', due: 1, auto: false, on: true, next: null, last: null, made: 0 };
+    r.next = new Date(repFirst(r, Date.now())).toISOString();
+    reps().push(r); S.open.add(r.id); S.whSig = null; store.dirty(); fire('task:create', {});
+    say(`重複任務：${title} · ${repEvery(r)} · ${repWhen(r)}`, 'ok');
+  }
+  function renderRepeats(ul) {
+    const L = reps();
+    if (!L.length) ul.append(mk('li', 'empty', '在下面輸入名稱新增重複任務，例如「運動: 伸展, 跑步」'));
+    for (const r of L) {
+      const open = S.open.has(r.id), li = mk('li', 'task rep' + (r.on ? '' : ' off') + (open ? ' open' : ''), null, { rep: r.id });
+      const row = mk('div', 'rrow');
+      row.append(checkbox(r.on, 'ron', r.id, r.on ? '暫停' : '啟用'), bangEl('button', r.pri || 0, 'rpri', { act: 'rpri', k: r.id }), mk('button', 'ttl', r.title, { act: 'ropen', k: r.id }), mk('button', 'br sm', '立即新增', { act: 'rnow', k: r.id }));
+      const meta = mk('div', 'rmeta'); meta.append(mk('span', 'rv', repEvery(r) + (r.due > 0 ? ` · ${r.due} 天截止` : '')), mk('span', 'rn', r.on ? repWhen(r) : '暫停中')); row.append(meta);
+      li.append(row);
+      if (open) {
+        const ed = mk('div', 'redit');
+        const num = (k, v, a, b, lab) => { const i = mk('input', 'rin'); i.type = 'number'; i.min = a; i.max = b; i.value = v; i.dataset.rk = k; i.dataset.k = 'r:' + r.id + ':' + k; i.setAttribute('aria-label', lab); return i; };
+        const txt = (k, v, ph, lab) => { const i = mk('input', 'rin wide'); i.type = 'text'; i.value = v; i.placeholder = ph; i.maxLength = k === 'subs' ? 600 : 80; i.dataset.rk = k; i.dataset.k = 'r:' + r.id + ':' + k; i.setAttribute('aria-label', lab); i.spellcheck = false; return i; };
+        const line = (lab, ...els) => { ed.append(mk('span', 'rl', lab)); const d = mk('div', 'rc'); d.append(...els); ed.append(d); };
+        line('名稱', txt('title', r.title, '', '名稱'));
+        const unit = mk('select', 'rin'); unit.dataset.rk = 'unit'; unit.setAttribute('aria-label', '單位');
+        for (const [v, l] of REP_U) { const o = document.createElement('option'); o.value = v; o.textContent = l; if ((r.unit || 'day') === v) o.selected = true; unit.append(o); }
+        const at = mk('input', 'rin'); at.type = 'time'; at.value = r.at || '09:00'; at.dataset.rk = 'at'; at.setAttribute('aria-label', '時間'); at.hidden = r.unit === 'hour';
+        line('週期', mk('span', '', '每'), num('n', r.n || 1, 1, 999, '幾'), unit, at);
+        line('截止', mk('span', '', '新增後'), num('due', r.due ?? 1, 0, 365, '幾天'), mk('span', '', '天截止（0 = 不設）'));
+        line('子任務', txt('subs', r.subs || '', '用逗號分開，例如：伸展, 跑步 1-3', '子任務'));
+        line('派發', checkbox(!!r.auto, 'rauto', r.id, '自動派發'), mk('span', '', '新增後自動派發'));
+        const ask = S.delConfirm === r.id;
+        line('紀錄', mk('span', 'rv', `已新增 ${r.made || 0} 次${r.last ? ` · 上次 ${new Date(r.last).getMonth() + 1}/${new Date(r.last).getDate()} ${z2(new Date(r.last).getHours())}:${z2(new Date(r.last).getMinutes())}` : ''}`), mk('button', 'br sm no', ask ? '確定刪除？' : '刪除', { act: 'rdel', k: r.id }));
+        li.append(ed);
+      }
+      ul.append(li);
+    }
+    for (const inp of ul.querySelectorAll('input[data-k]')) if (S.repVals && S.repVals[inp.dataset.k] != null) inp.value = S.repVals[inp.dataset.k];
+    S.repVals = null;
+  }
+  $('whList').addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]'); if (!b || !b.closest('li[data-rep]')) return;
+    const r = reps().find(x => x.id === b.dataset.k); if (!r) return;
+    switch (b.dataset.act) {
+      case 'ron': r.on = !r.on; if (r.on) r.next = new Date(repFirst(r, Date.now())).toISOString(); fire('ui:toggle', { on: r.on }); say(`${r.title} ${r.on ? '開始重複 · ' + repWhen(r) : '暫停'}`); break;
+      case 'rpri': r.pri = ((r.pri || 0) + 1) % 4; break;
+      case 'ropen': if (S.open.has(r.id)) S.open.delete(r.id); else S.open.add(r.id); break;
+      case 'rnow': repFire(r, true); break;
+      case 'rauto': r.auto = !r.auto; fire('ui:toggle', { on: r.auto }); break;
+      case 'rdel':
+        if (S.delConfirm !== r.id) { S.delConfirm = r.id; setTimeout(() => { if (S.delConfirm === r.id) { S.delConfirm = null; S.whSig = null; } }, 3000); break; }
+        store.state.repeats = reps().filter(x => x !== r); S.delConfirm = null; fire('task:delete', {}); say(`刪除重複任務「${r.title}」（已經新增的任務留著）`); break;
+    }
+    S.whSig = null; store.dirty();
+  });
+  $('whList').addEventListener('change', e => {
+    const inp = e.target.closest('[data-rk]'), li = inp && inp.closest('li[data-rep]'); if (!li) return;
+    const r = reps().find(x => x.id === li.dataset.rep); if (!r) return;
+    const k = inp.dataset.rk, v = inp.value;
+    if (k === 'title') { const t = v.replace(/\s+/g, ' ').trim().slice(0, 80); if (t) r.title = t; }
+    else if (k === 'subs') r.subs = v.slice(0, 600);
+    else if (k === 'n') r.n = clamp(Math.round(+v) || 1, 1, 999);
+    else if (k === 'due') r.due = clamp(Math.round(+v) || 0, 0, 365);
+    else if (k === 'unit') r.unit = REP_U.some(u => u[0] === v) ? v : 'day';
+    else if (k === 'at') r.at = /^\d{2}:\d{2}$/.test(v) ? v : '09:00';
+    if (['n', 'unit', 'at'].includes(k)) { r.next = new Date(repFirst(r, Date.now())).toISOString(); say(`${r.title} · ${repEvery(r)} · ${repWhen(r)}`); }
+    S.whSig = null; store.dirty();
+  });
+
+  /* ---------- 工作站設定（右鍵打開的視窗） ---------- */
+  function openWs(p) {
+    let d = $('wsDlg');
+    if (!d) {
+      d = document.createElement('div'); d.id = 'wsDlg'; d.className = 'panel frame'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', '工作站設定'); d.hidden = true;
+      document.body.append(d);
+      d.addEventListener('input', e => wsField(e.target, false));
+      d.addEventListener('change', e => wsField(e.target, false));
+      d.addEventListener('click', e => { const b = e.target.closest('button'); if (b) wsField(b, true); });
+      d.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeWs(); } });
+      d.addEventListener('pointerdown', e => e.stopPropagation());
+    }
+    S.wsDlg = p.id; buildWsDlg(true); d.hidden = false; S.panel = d;
+    const f = d.querySelector('input'); if (f) f.focus({ preventScroll: true });
+  }
+  function closeWs() { const d = $('wsDlg'); if (d) d.hidden = true; if (S.panel === d) S.panel = null; S.wsDlg = null; }
+  function buildWsDlg(anim) {
+    const d = $('wsDlg'), p = S.wsDlg && sim.byId(st(), S.wsDlg); if (!d) return; if (!p) { closeWs(); return; }
+    const c = wsCfg(p); d.textContent = '';
+    const el = (tag, cls, text, data) => mk(tag, cls, text, data);
+    const h = el('div', 'wsh'); const tt = el('span', 'wst0', `${pname(p)} 設定`); h.append(tt, el('span', 'sp'), el('button', 'br', '關閉', { w: 'close' })); d.append(h);
+    if (anim && !reduced) scramble(tt, null, { dur: 360 });
+    const inp = (type, v, data, ph, cls = '') => { const i = el(type === 'area' ? 'textarea' : 'input', 'wsin ' + cls, null, data); if (type !== 'area') i.type = type; i.value = v ?? ''; if (ph) i.placeholder = ph; i.spellcheck = false; return i; };
+    const opts = (list, cur, data) => { const w = el('div', 'wso'); for (const [v, l] of list) { const b = el('button', 'br' + (cur === v ? ' on' : ''), l, { ...data, v }); if (cur === v) b.setAttribute('aria-pressed', 'true'); w.append(b); } return w; };
+    const g = el('div', 'wsg'), row = (lab, ...xs) => { g.append(el('span', 'wl', lab)); const r = el('div', 'wr'); r.append(...xs); g.append(r); };
+    row('名稱', inp('text', p.name || '', { w: 'name' }, '工作站', 'name'));
+    row('每按一次', opts([['all', '全部範本'], ['one', '輪流一個'], ['rand', '隨機一個']], c.mode, { w: 'mode' }));
+    row('同名任務還在', opts([['skip', '跳過'], ['num', '加編號'], ['merge', '合併子任務']], c.dup, { w: 'dup' }));
+    row('冷卻', inp('number', c.cool || 0, { w: 'cool' }, '', 'n'), el('span', 'wh2', '秒內不能再按（0 = 不限）'));
+    row('新增以後', el('button', 'br' + (c.send ? ' on' : ''), c.send ? '[v] 立刻派送' : '[ ] 立刻派送', { w: 'send' }));
+    row('次數', el('span', 'wv', `已執行 ${p.count || 0} 次（標題裡的 {n} 是下一次的次數）`), el('button', 'br sm', '歸零', { w: 'reset' }));
+    d.append(g);
+    c.tpl.forEach((t, i) => {
+      const box = el('div', 'wstp'), tg = el('div', 'wsg');
+      const trow = (lab, ...xs) => { tg.append(el('span', 'wl', lab)); const r = el('div', 'wr'); r.append(...xs); tg.append(r); };
+      box.append(el('div', 'wsth', `任務範本 ${i + 1}`));
+      trow('標題', inp('text', t.title, { tf: 'title', i }, '例如：寫日記 {date}', 'wide'));
+      trow('優先', el('button', 'br', t.pri ? '!'.repeat(t.pri) : '—', { tf: 'pri', i }), el('span', 'wh2', '點一下切換'));
+      trow('截止', opts(WS_DUE, t.due || 'none', { tf: 'due', i }), ...(t.due === 'h' || t.due === 'd' ? [inp('number', t.dn || 1, { tf: 'dn', i }, '', 'n'), el('span', 'wh2', t.due === 'h' ? '小時後' : '天後')] : []));
+      trow('派發', el('button', 'br' + (t.auto ? ' on' : ''), t.auto ? '[v] 自動派發' : '[ ] 自動派發', { tf: 'auto', i }));
+      trow('子任務', inp('area', t.subs || '', { tf: 'subs', i }, '一行一個，或用逗號分開', 'wide'));
+      trow('子任務規則', opts([['all', '全部'], ['rand', '隨機挑'], ['rot', '輪流挑']], t.sm || 'all', { tf: 'sm', i }), ...(t.sm === 'rand' || t.sm === 'rot' ? [inp('number', t.sk || 1, { tf: 'sk', i }, '', 'n'), el('span', 'wh2', '個')] : []));
+      box.append(tg, el('div', 'wsrow', null)); box.lastChild.append(el('button', 'br sm no', '刪除這個範本', { tf: 'del', i }));
+      d.append(box);
+    });
+    const foot = el('div', 'wsrow'); foot.append(el('button', 'br', '+ 新增任務範本', { w: 'add' }), el('span', 'sp'), el('button', 'br', '執行一次', { w: 'run' }));
+    d.append(foot, el('p', 'wsnote', '標題和子任務可以用：{n} 第幾次、{date} 日期、{time} 時間、{wd} 星期、{name} 工作站名稱。左鍵按工作站就照這裡新增任務；監測器看著它可以在執行時送訊號，收到訊號也會執行。'));
+  }
+  function wsField(e, click) {
+    const p = S.wsDlg && sim.byId(st(), S.wsDlg); if (!p) return;
+    const c = wsCfg(p), w = e.dataset.w, tk = e.dataset.tf, i = +e.dataset.i, t = tk ? c.tpl[i] : null;
+    if (click && e.tagName !== 'BUTTON') return;
+    if (!click && e.tagName === 'BUTTON') return;
+    let rebuild = click;
+    if (w === 'close') { closeWs(); return; }
+    else if (w === 'name') p.name = e.value.slice(0, 20);
+    else if (w === 'mode' || w === 'dup') c[w] = e.dataset.v;
+    else if (w === 'cool') c.cool = clamp(Math.round(+e.value) || 0, 0, 86400);
+    else if (w === 'send') c.send = !c.send;
+    else if (w === 'reset') { p.count = 0; p.rot = 0; for (const x of c.tpl) x._r = 0; }
+    else if (w === 'add') c.tpl.push({ title: '', pri: 0, due: 'none', dn: 1, auto: false, subs: '', sm: 'all', sk: 1 });
+    else if (w === 'run') runWs(p);
+    else if (t) {
+      if (tk === 'title') t.title = e.value.slice(0, 80);
+      else if (tk === 'subs') t.subs = e.value.slice(0, 1000);
+      else if (tk === 'pri') t.pri = ((t.pri || 0) + 1) % 4;
+      else if (tk === 'due' || tk === 'sm') t[tk] = e.dataset.v;
+      else if (tk === 'dn') t.dn = clamp(Math.round(+e.value) || 1, 1, 999);
+      else if (tk === 'sk') t.sk = clamp(Math.round(+e.value) || 1, 1, 50);
+      else if (tk === 'auto') t.auto = !t.auto;
+      else if (tk === 'del') c.tpl.splice(i, 1);
+    } else return;
+    store.dirty(); S.inSig = '';
+    if (rebuild) { const fk = document.activeElement && document.activeElement.closest('#wsDlg') ? [document.activeElement.dataset.w, document.activeElement.dataset.tf, document.activeElement.dataset.i, document.activeElement.dataset.v].join('|') : null; buildWsDlg(false); if (fk) { const b = [...$('wsDlg').querySelectorAll('button')].find(x => [x.dataset.w, x.dataset.tf, x.dataset.i, x.dataset.v].join('|') === fk); if (b) b.focus({ preventScroll: true }); } }
+  }
+
   function setSmart(v) { const set = store.state.settings; set.smart = v; store.dirty(); fire('ui:toggle', { on: v }); say(`智能模式 ${v ? '開：越接近截止派得越快' : '關'}`); }
   $('smartBtn').addEventListener('click', () => setSmart(!store.state.settings.smart));
   function setMenu(v) { $('menuList').hidden = !v; $('menuBtn').setAttribute('aria-expanded', v); if (v) for (const b of $('menuList').querySelectorAll('button')) scramble(b, null, { dur: 300 }); }
@@ -4300,12 +5297,13 @@
     e.preventDefault();
     const inp = $('cmdIn'), v = inp.value;
     inp.value = ''; sizeCmd();
-    addFromInput(v);
+    if (S.tab === 'rep') addRepeat(v); else addFromInput(v);
     store.dirty();
   });
 
   /* ---------- 鍵盤 ---------- */
   addEventListener('keydown', e => {
+    if (e.key === 'Escape' && S.shkLink) { S.shkLink = null; S.inSig = ''; say('結束連接'); return; }
     if (e.key === 'Escape' && S.aim) { S.aim = null; say('取消瞄準'); return; }
     if (e.key === 'Escape' && S.liftPick) { setLiftPick(null); say('取消放升降機'); return; }
     if (e.key === 'Escape' && S.multi) { S.multi = null; return; }
@@ -4323,10 +5321,11 @@
       if (p && p.type === 'portal') { e.preventDefault(); rotatePortal(p); return; }
       if (p && p.type === 'det') { e.preventDefault(); rotateDet(p); return; }
       if (p && (p.type === 'charger' || p.type === 'comb' || p.type === 'outlet' || p.type === 'gen' || (p.type === 'box' && !sim.boxOutlet(st(), p)))) { e.preventDefault(); rotateOut(p); return; }
+      if (p && p.type === 'monitor') { e.preventDefault(); rotMonitor(p); return; }
       if (p && p.type === 'lift') { e.preventDefault(); setLiftDir(p, p.dir === 'down' ? 'up' : 'down'); return; }
     }
     const s = st(), onStage = e.target === document.body || e.target === stage;
-    if (S.sel && S.sel.kind === 'item' && (e.key === 'Delete' || (e.key === 'Backspace' && onStage))) { const it = s.items.find(i => i.id === S.sel.id); if (it) { removeItem(it); fire('item:delete', { it }); } S.sel = null; return; }
+    if (S.sel && S.sel.kind === 'item' && (e.key === 'Delete' || (e.key === 'Backspace' && onStage))) { const it = s.items.find(i => i.id === S.sel.id); if (it && it.kind === 'cube') loseCube(it, true); else if (it) { removeItem(it); fire('item:delete', { it }); } S.sel = null; return; }
     const p = S.sel && S.sel.kind === 'part' ? s.parts.find(q => q.id === S.sel.id) : null;
     if (!p) return;
     if (e.key === 'Delete' || (e.key === 'Backspace' && onStage)) { deletePart(p); e.preventDefault(); }
@@ -4415,6 +5414,7 @@
     });
   }
   function frame(now) {
+    syncFocus();
     let dt = (now - S.last) / 1000; S.last = now;
     if (dt > 1) dt = 1;
     if (dt > 0) {
@@ -4426,6 +5426,10 @@
       tickStands(now);
       tickClaws(now);
       tickPads();
+      tickBeltFilters(now);
+      { const gm = geoMap(); tickTrash(now, gm); tickCats(now, dt, gm); }
+      tickLevels();
+      tickShakers(now);
       tickBeacons(now);
       tickCombs(now);
       tickFrames(now);

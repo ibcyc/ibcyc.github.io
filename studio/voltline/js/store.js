@@ -45,7 +45,7 @@
       settings: { beltSpeed: 6, gravity: 40, smart: false, dispatchEvery: 600, maxInFlight: 2, music: true, sfx: true, musicVol: 0.6, sfxVol: 0.7, whFold: false },
       activeStation: 'ws-01',
       stations: [{
-        id: 'ws-01', grid: { cols: 120, rows: 46 }, camera: { x: 0, y: 0 }, activeOutlet: 'o1',
+        id: 'ws-01', grid: { cols: 200, rows: 72 }, camera: { x: 0, y: 0 }, activeOutlet: 'o1',
         parts: [
           { id: 'o1', type: 'outlet', x: 8, y: 1, label: 'A' },
           { id: 'a1', type: 'axle', x: 5, y: 12 },
@@ -93,7 +93,7 @@
         subs.push({ id: sid, title: st, pri: Number.isFinite(s.pri) ? int(s.pri, 0, 3, 0) : opri, done: !!s.done, doneAt: s.done ? str(s.doneAt) : null, spent: num(s.spent, 0, 1e12, 0) });
       }
       const due = str(t.due) && !isNaN(Date.parse(t.due)) ? t.due : null;
-      out.push({ id, title, pri: opri, auto: t.auto === true, due, outlet: str(t.outlet), createdAt: str(t.createdAt) || iso(), done: !!t.done, achievedAt: str(t.achievedAt), spent: num(t.spent, 0, 1e12, 0), subs, ...(t.fake ? { fake: true } : {}), ...(t.rust ? { rust: true } : {}), ...(str(t.fusedAt) ? { fusedAt: t.fusedAt } : {}) });
+      out.push({ id, title, pri: opri, auto: t.auto === true, due, outlet: str(t.outlet), createdAt: str(t.createdAt) || iso(), done: !!t.done, achievedAt: str(t.achievedAt), spent: num(t.spent, 0, 1e12, 0), subs, ...(t.fake ? { fake: true } : {}), ...(t.rust ? { rust: true } : {}), ...(str(t.fusedAt) ? { fusedAt: t.fusedAt } : {}), ...(str(t.rep) ? { rep: t.rep.slice(0, 40) } : {}), ...(str(t.ws) ? { ws: t.ws.slice(0, 24) } : {}) });
     }
     return out;
   }
@@ -107,14 +107,15 @@
   }
   function sanitizeStation(s, tasks, d) {
     const g = s.grid || {};
-    const cols = int(g.cols, 40, 400, 120), rows = int(g.rows, 20, 200, 46);
+    // v3.23 場景放大：舊的比較小的場景載入時自動長到 200×72（零件位置不變，往右、往下多出空間）
+    const cols = Math.max(200, int(g.cols, 40, 400, 200)), rows = Math.max(72, int(g.rows, 20, 200, 72));
     const live = new Map(tasks.filter(t => !t.achievedAt).map(t => [t.id, t]));
     const achT = new Map(tasks.filter(t => t.achievedAt).map(t => [t.id, t]));   // 已完成的任務：電池可以被派出來放展示架
     const ids = new Set(), parts = [];
     const nid = (p, pre) => { let id = str(p.id) ? p.id.slice(0, 24) : ''; if (!id || ids.has(id)) id = pre + 'x' + parts.length; ids.add(id); return id; };
     const src = Array.isArray(s.parts) ? s.parts : [];
     for (const p of src) {
-      if (!p || !['axle', 'motor', 'outlet', 'charger', 'portal', 'clock', 'text', 'lift', 'box', 'boost', 'catapult', 'gen', 'rocket', 'button', 'monitor', 'fx', 'det', 'stand', 'filt', 'rail', 'claw', 'pad', 'beacon', 'comb', 'frame'].includes(p.type)) continue;
+      if (!p || !['axle', 'motor', 'outlet', 'charger', 'portal', 'clock', 'text', 'lift', 'box', 'boost', 'catapult', 'gen', 'rocket', 'button', 'monitor', 'fx', 'det', 'stand', 'filt', 'rail', 'claw', 'pad', 'beacon', 'comb', 'frame', 'cat', 'tree', 'pool', 'trash', 'ws', 'focus', 'shk'].includes(p.type)) continue;
       if (p.type === 'text' && !textLines(p.text).length) continue;
       const q = { id: nid(p, p.type[0]), type: p.type, x: int(p.x, 0, cols - 1, 0), y: int(p.y, 0, rows - 1, 0) };
       if (p.type === 'motor') q.dir = [1, -1, 0].includes(p.dir) ? p.dir : 0;
@@ -133,7 +134,7 @@
       if (p.type === 'button' && str(p.host)) q.host = p.host;
       // 監測器：link 是綁定的充電座、when 是什麼時候送訊號（充滿／每完成一格／放入電池）
       // 監測器：link 是看著的零件（充電座／箱子／時鐘／篩選器／派發點／展示架），when 什麼時候送，n 是箱子「滿 N 個」
-      if (p.type === 'monitor') { q.link = str(p.link); q.when = ['full', 'step', 'dock', 'in', 'out', 'n', 'alarm', 'hit', 'all', 'grab', 'drop', 'empty', 'make'].includes(p.when) ? p.when : 'full'; if (p.when === 'n') q.n = int(p.n, 1, 99, 5); if (str(p.det)) q.det = p.det; }
+      if (p.type === 'monitor') { q.link = str(p.link); q.when = ['full', 'step', 'dock', 'in', 'out', 'n', 'alarm', 'hit', 'all', 'grab', 'drop', 'empty', 'make', 'run', 'lvl'].includes(p.when) ? p.when : 'full'; if (p.when === 'n') q.n = int(p.n, 1, 99, 5); if (str(p.det)) q.det = p.det; }
       // 通量偵測模塊：w 是長度（3~40）、rot 0 橫的 1 直的
       if (p.type === 'det') { q.w = int(p.w, 3, 40, 7); q.rot = p.rot ? 1 : 0; }
       // 展示架：y 是插座那一列、h 是柱子高度（0~24）
@@ -145,11 +146,26 @@
       // 成就燈塔：dur 一顆滿的電池亮幾秒、out 退出方向
       // 電池組合器：out 出口；脈波框架：rate 任務時間對運行時間的比例、out 退出方向
       if (p.type === 'comb') q.out = ['down', 'left', 'right'].includes(p.out) ? p.out : 'down';
+      if (p.type === 'tree' && p.big) q.big = true;
+      if (p.type === 'tree' && p.hv === false) q.hv = false;
+      if (p.type === 'pool') { q.w = int(p.w, 8, 48, 16); q.h = int(p.h, 3, 12, 4); q.fish = int(p.fish, 0, 2, 1); }
+      if (p.type === 'trash' && str(p.belt)) q.belt = p.belt;
+      if (p.type === 'focus' && p.on) q.on = true;
+      if (p.type === 'shk') { q.mode = p.mode === 'trig' ? 'trig' : 'auto'; q.range = [15, 30, 60, 0].includes(p.range) ? p.range : 30; q.fx = (Array.isArray(p.fx) ? p.fx : []).filter(x => str(x)).slice(0, 40).map(x => x.slice(0, 24)); }
+      if (p.type === 'ws') {
+        const c = p.cfg && typeof p.cfg === 'object' ? p.cfg : {};
+        q.name = String(p.name ?? '').slice(0, 20); q.count = int(p.count, 0, 1e9, 0); q.rot = int(p.rot, 0, 1e9, 0); if (Number.isFinite(p.at)) q.at = p.at;
+        q.cfg = { mode: ['all', 'one', 'rand'].includes(c.mode) ? c.mode : 'all', dup: ['skip', 'num', 'merge'].includes(c.dup) ? c.dup : 'num', cool: int(c.cool, 0, 86400, 0), send: c.send === true,
+          tpl: (Array.isArray(c.tpl) ? c.tpl : [{ title: '工作 {n}' }]).filter(t => t && typeof t === 'object').slice(0, 20).map(t => ({ title: String(t.title ?? '').slice(0, 80), pri: int(t.pri, 0, 3, 0), due: ['none', 'h', 'd'].includes(t.due) ? t.due : 'none', dn: int(t.dn, 1, 999, 1), auto: t.auto === true, subs: String(t.subs ?? '').slice(0, 1000), sm: ['all', 'rand', 'rot'].includes(t.sm) ? t.sm : 'all', sk: int(t.sk, 1, 50, 1), _r: int(t._r, 0, 1e9, 0) })) };
+      }
       if (p.type === 'frame') { q.rate = [60, 6, 1].includes(p.rate) ? p.rate : 60; if (p.out === 'left') q.out = 'left'; }
       if (p.type === 'beacon') { q.dur = [30, 60, 300, 1800].includes(p.dur) ? p.dur : 60; if (p.out === 'left') q.out = 'left'; }
       if (p.type === 'box') { if (['open', 'shut'].includes(p.gate)) q.gate = p.gate; if (p.rxm === 'flip') q.rxm = 'flip'; }
       if (p.type === 'claw') { if (str(p.rail)) q.rail = p.rail; q.a = int(p.a, 0, 400, q.x); q.b = int(p.b, 0, 400, q.x); q.mode = ['auto', 'sig', 'off'].includes(p.mode) ? p.mode : 'auto'; }
       // 篩選器：box 是裝上的箱子、kind 篩什麼、yes / no 是符合／其他的出口（left/down/right/none）
+      if (p.type === 'filt' && !str(p.box) && !str(p.claw) && str(p.belt)) { q.belt = p.belt; q.by = p.by === 'down' ? 'down' : 'pass'; q.bn = p.bn === 'pass' ? 'pass' : 'down'; }
+      if (p.type === 'monitor' && [1, 2, 3].includes(p.rot)) q.rot = p.rot;
+      if (p.type === 'filt' && p.off) q.off = true;
       if (p.type === 'filt') { const D = ['left', 'down', 'right', 'none']; q.kind = ['any', 'battery', 'sub', 'rock', 'fe', 'fbat', 'rust', 'full', 'ach'].includes(p.kind) ? p.kind : 'battery'; q.yes = D.includes(p.yes) ? p.yes : 'left'; q.no = D.includes(p.no) ? p.no : 'right'; if (str(p.box)) q.box = p.box; else if (str(p.claw)) q.claw = p.claw; }
       // 派發點 ach：正在派出已完成的電池
       if (p.type === 'outlet' && p.ach) q.ach = true;
@@ -225,9 +241,12 @@
     for (const p of parts) if (p.type === 'boost' && p.claw && !parts.some(q => q.type === 'claw' && q.id === p.claw)) delete p.claw;
     for (const p of parts) if (p.type === 'pad' && p.belt && !parts.some(q => q.type === 'belt' && q.id === p.belt)) delete p.belt;
     for (const p of parts) if (p.type === 'button' && p.host && !parts.some(q => q.id === p.host && (q.type === 'rocket' || q.type === 'fx' || q.type === 'gen'))) delete p.host;
-    for (const p of parts) if (p.type === 'monitor' && p.link && !parts.some(q => q.id === p.link && ['charger', 'box', 'clock', 'filt', 'outlet', 'stand', 'claw', 'pad', 'beacon', 'comb', 'frame'].includes(q.type))) p.link = null;
+    for (const p of parts) if (p.type === 'monitor' && p.link && !parts.some(q => q.id === p.link && ['charger', 'box', 'clock', 'filt', 'outlet', 'stand', 'claw', 'pad', 'beacon', 'comb', 'frame', 'ws'].includes(q.type))) p.link = null;
     for (const p of parts) if (p.type === 'monitor' && p.det && !parts.some(q => q.id === p.det && q.type === 'det')) delete p.det;
     for (const p of parts) if (p.type === 'filt' && p.box && !parts.some(q => q.id === p.box && q.type === 'box')) delete p.box;
+    for (const p of parts) if (p.type === 'filt' && p.belt && !parts.some(q => q.id === p.belt && q.type === 'belt')) delete p.belt;
+    for (const p of parts) if (p.type === 'trash' && p.belt && !parts.some(q => q.id === p.belt && q.type === 'belt')) delete p.belt;
+    for (const p of parts) if (p.type === 'shk') p.fx = [...new Set(p.fx)].filter(id => parts.some(q => q.id === id && q.type === 'fx'));
     for (const p of parts) if (p.type === 'filt' && p.claw && !parts.some(q => q.id === p.claw && q.type === 'claw')) delete p.claw;
     for (const p of parts) if (p.type === 'claw' && p.rail && !parts.some(q => q.id === p.rail && q.type === 'rail')) delete p.rail;
     for (const p of parts) if (p.type === 'text' && p.mon && !parts.some(q => q.id === p.mon && q.type === 'monitor')) { delete p.mon; delete p.dx; delete p.dy; }
@@ -300,8 +319,10 @@
       // 掉出場外的脈波方塊（暫放在「完成」最上面）
       lost: (Array.isArray(o.lost) ? o.lost : []).filter(c => c && typeof c === 'object' && str(c.id)).slice(0, 200).map(c => {
         const q = c.cube || {}, titles = (Array.isArray(q.titles) ? q.titles : []).filter(x => str(x)).slice(0, 5).map(x => x.slice(0, 80));
-        return { id: c.id.slice(0, 24), cube: { ms: num(q.ms, 0, 1e13, 0), n: int(q.n, 0, 5, titles.length), titles, ...(q.used ? { used: true } : {}) }, ...(Number.isFinite(c.pow) && c.pow < 1 ? { pow: num(c.pow, 0, 1, 1) } : {}), at: str(c.at) ? c.at.slice(0, 40) : '' };
+        return { id: c.id.slice(0, 24), cube: { ms: num(q.ms, 0, 1e13, 0), n: int(q.n, 0, 5, titles.length), titles, ...(q.used ? { used: true } : {}) }, ...(Number.isFinite(c.pow) && c.pow < 1 ? { pow: num(c.pow, 0, 1, 1) } : {}), ...(str(c.outlet) ? { outlet: c.outlet.slice(0, 24) } : {}), at: str(c.at) ? c.at.slice(0, 40) : '' };
       }),
+      // 重複任務：照週期把任務加到「任務」（due 是新增後幾天截止，0 = 不設）
+      repeats: (Array.isArray(o.repeats) ? o.repeats : []).filter(r => r && typeof r === 'object' && str(r.id) && String(r.title ?? '').trim()).slice(0, 200).map(r => ({ id: r.id.slice(0, 40), title: String(r.title).replace(/\s+/g, ' ').trim().slice(0, 80), pri: int(r.pri, 0, 3, 0), subs: String(r.subs ?? '').slice(0, 600), n: int(r.n, 1, 999, 1), unit: ['hour', 'day', 'week'].includes(r.unit) ? r.unit : 'day', at: /^\d{2}:\d{2}$/.test(r.at) ? r.at : '09:00', due: int(r.due, 0, 365, 1), auto: r.auto === true, on: r.on !== false, next: str(r.next), last: str(r.last), made: int(r.made, 0, 1e9, 0) })),
       // 成就統計：各自可以重置，since 是上次重置的時間
       stats: (sv => ({ pulses: int(sv.pulses, 0, 1e9, 0), taskMs: num(sv.taskMs, 0, 1e15, 0), runMs: num(sv.runMs, 0, 1e15, 0), cubes: int(sv.cubes, 0, 1e9, 0),
         since: Object.fromEntries(['pulses', 'taskMs', 'runMs', 'cubes'].filter(k => sv.since && str(sv.since[k])).map(k => [k, sv.since[k].slice(0, 40)])) }))(o.stats && typeof o.stats === 'object' ? o.stats : {})
@@ -377,7 +398,7 @@
       return n;
     },
     nextPartId(type) {
-      const pre = { belt: 'b', axle: 'a', motor: 'm', outlet: 'o', charger: 'c', gate: 'g', portal: 'p', clock: 'k', text: 't', lift: 'l', box: 'x', boost: 's', catapult: 'j', gen: 'n', rocket: 'r', button: 'u', monitor: 'w', fx: 'f', det: 'd', stand: 'v', filt: 'y', rail: 'e', claw: 'q', pad: 'h', beacon: 'z', comb: 'i', frame: 'F' }[type];
+      const pre = { belt: 'b', axle: 'a', motor: 'm', outlet: 'o', charger: 'c', gate: 'g', portal: 'p', clock: 'k', text: 't', lift: 'l', box: 'x', boost: 's', catapult: 'j', gen: 'n', rocket: 'r', button: 'u', monitor: 'w', fx: 'f', det: 'd', stand: 'v', filt: 'y', rail: 'e', claw: 'q', pad: 'h', beacon: 'z', comb: 'i', frame: 'F', cat: 'C', tree: 'T', pool: 'P', trash: 'G', ws: 'W', focus: 'Q', shk: 'V' }[type];
       let n = 0;
       for (const s of this.state.stations) for (const q of s.parts) if (q.id[0] === pre) { const k = parseInt(q.id.slice(1), 10); if (k > n) n = k; }
       return pre + (n + 1);

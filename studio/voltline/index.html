@@ -149,6 +149,19 @@ button.bang{min-width:0;text-align:start}
   #menuList button{min-height:28px}
 }
 }
+/* 重複任務 */
+.rrow{display:grid;grid-template-columns:3ch 3.5ch minmax(0,1fr) max-content;align-items:center;gap:0 8px}.rmeta{grid-column:3/5;display:flex;flex-wrap:wrap;gap:0 1.5ch;margin-top:-6px}
+.rep.off .ttl{color:var(--dim)}.rv,.rn{font-size:12px;color:var(--dim);white-space:nowrap}.rep.open .rn{color:var(--gold)}
+.redit{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 10px;align-items:center;padding:2px 0 8px 3ch;font-size:13px}
+.redit .rl{color:var(--dim)}.redit .rc{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-width:0}
+.rin{font-size:13px;border-bottom:1px solid var(--line);padding:2px;color-scheme:dark}.rin[type=number]{width:6ch}.rin.wide{flex:1;min-width:12ch}select.rin{background:var(--bg)}
+/* 工作站設定 */
+#wsDlg{width:min(660px,calc(100vw - 24px))}.wsh{display:flex;align-items:center;gap:8px;margin-bottom:4px}.wst0{color:var(--hi)}.wsh .sp,.wsrow .sp{flex:1}
+.wsg{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 12px;align-items:center}.wl{color:var(--dim);font-size:13px}.wr,.wso,.wsrow{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;min-width:0}
+.wsin{font-size:14px;border-bottom:1px solid var(--line);padding:3px 2px}.wsin.n{width:7ch}.wsin.wide,.wsin.name{flex:1;min-width:14ch}textarea.wsin{resize:vertical;min-height:2.8em;white-space:pre}
+.wstp{border-top:1px dashed var(--dim);margin-top:8px;padding-top:4px}.wsth{color:var(--gold);font-size:13px}.wh2,.wv{font-size:12px;color:var(--dim)}.wsnote{font-size:12px;color:var(--dim);margin:8px 0 0}
+/* 專注模式：面板也暗下來 */
+body.focus #wh,body.focus #bar,body.focus #menu,body.focus #insp{filter:brightness(.2)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 body:not(.ready) .later{visibility:hidden}
 </style>
@@ -167,6 +180,7 @@ body:not(.ready) .later{visibility:hidden}
     <aside id="wh" class="frame later" aria-label="倉庫">
       <div class="tabs">
         <button class="br on" type="button" data-tab="tasks">任務</button>
+        <button class="br" type="button" data-tab="rep">重複</button>
         <button class="br" type="button" data-tab="ach">完成</button>
         <button class="br" type="button" data-tab="stats">成就</button>
         <span class="sp"></span>
@@ -189,12 +203,14 @@ body:not(.ready) .later{visibility:hidden}
     <div class="gl">
       <button class="tool br" type="button" data-type="axle">轉軸</button>
       <button class="tool br" type="button" data-type="motor">馬達</button>
+      <button class="tool br" type="button" data-type="kit">短輸送帶</button>
       <button class="tool br" type="button" data-type="portal">傳送門</button>
       <button class="tool br" type="button" data-type="lift">升降機</button>
       <button class="tool br" type="button" data-type="catapult">彈射器</button>
       <button class="tool br" type="button" data-type="rail">平臺</button>
       <button class="tool br" type="button" data-type="claw">夾子</button>
       <button class="tool br" type="button" data-type="pad">夾取平臺</button>
+      <button class="tool br" type="button" data-type="trash">垃圾桶</button>
     </div>
   </div>
   <div class="grp" data-g="add">
@@ -205,6 +221,8 @@ body:not(.ready) .later{visibility:hidden}
       <button class="tool br" type="button" data-type="monitor">監測器</button>
       <button class="tool br" type="button" data-type="det">通量偵測模塊</button>
       <button class="tool br" type="button" data-type="filt">篩選器</button>
+      <button class="tool br" type="button" data-type="ws">工作站</button>
+      <button class="tool br" type="button" data-type="focus">全域控制器</button>
     </div>
   </div>
   <div class="grp" data-g="keep">
@@ -219,6 +237,14 @@ body:not(.ready) .later{visibility:hidden}
       <button class="tool br" type="button" data-type="frame">脈波框架</button>
     </div>
   </div>
+  <div class="grp" data-g="life">
+    <button class="gh" type="button" aria-expanded="false">生活</button>
+    <div class="gl">
+      <button class="tool br" type="button" data-type="cat">貓咪</button>
+      <button class="tool br" type="button" data-type="tree">樹</button>
+      <button class="tool br" type="button" data-type="pool">泳池</button>
+    </div>
+  </div>
   <div class="grp" data-g="tool">
     <button class="gh" type="button" aria-expanded="false">工具</button>
     <div class="gl">
@@ -226,6 +252,7 @@ body:not(.ready) .later{visibility:hidden}
       <button class="tool br" type="button" data-type="gen">生成器</button>
       <button class="tool br" type="button" data-type="rocket">火箭炮</button>
       <button class="tool br" type="button" data-type="fx">效果生成器</button>
+      <button class="tool br" type="button" data-type="shk">震框機</button>
       <button class="tool br" type="button" data-type="text">文字</button>
       <button class="tool br" type="button" data-type="rock">石頭</button>
       <button class="tool br" type="button" data-type="fbat">假電池</button>
@@ -266,14 +293,14 @@ body:not(.ready) .later{visibility:hidden}
 
 <div id="sr" class="sr" aria-live="polite"></div>
 
-<script defer src="js/core.js?v=75"></script>
-<script defer src="js/store.js?v=75"></script>
-<script defer src="js/sim.js?v=77"></script>
-<script defer src="js/audio.js?v=75"></script>
-<script defer src="js/sfx.js?v=75"></script>
-<script defer src="js/undo.js?v=75"></script>
-<script defer src="js/clockface.js?v=75"></script>
-<script defer src="js/marquee.js?v=75"></script>
-<script defer src="js/app.js?v=77"></script>
+<script defer src="js/core.js?v=90"></script>
+<script defer src="js/store.js?v=90"></script>
+<script defer src="js/sim.js?v=90"></script>
+<script defer src="js/audio.js?v=90"></script>
+<script defer src="js/sfx.js?v=90"></script>
+<script defer src="js/undo.js?v=90"></script>
+<script defer src="js/clockface.js?v=90"></script>
+<script defer src="js/marquee.js?v=90"></script>
+<script defer src="js/app.js?v=90"></script>
 </body>
 </html>
