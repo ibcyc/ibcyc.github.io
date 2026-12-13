@@ -1056,7 +1056,7 @@
       if (cur && powOf(cur) > 0) { const was = powOf(cur); cur.pow = Math.max(0, was - dt / (p.dur || 60)); if (cur.pow <= 0 && was > 0) { fire('beacon:empty', { p, it: cur }); say(`${pname(p)} 沒電了`, 'warn'); store.dirty(); } }
       // 電池碰到燈塔：空的就裝上；裡面那顆沒電了就換掉（舊的彈出去）
       for (const it of s.items) {
-        if (it.kind !== 'battery' || it.beacon || it.box || it.claw || it.stand || it.lift || it._held || it.wait > 0) continue;
+        if (it.kind !== 'battery' || it.comb || it.beacon || it.box || it.claw || it.stand || it.lift || it._held || it.wait > 0) continue;
         const B = sim.body(it, null), hit = B.x1 >= p.x + 1.5 && B.x0 <= p.x + 7.5 && B.y1 >= p.y && B.y0 <= p.y + BC_H - 1;
         if (it._nb === p.id) { if (!hit) delete it._nb; continue; }
         if (!hit || powOf(it) <= 0) continue;
@@ -1181,8 +1181,9 @@
     ctx.restore();
   }
 
-  /* ---------- 電池組合器：已完成的電池碰到就插進 5 個槽，湊滿 5 個合成脈波方塊 ---------- */
-  const CB_W = 23, CB_H = 10, CB_N = 5, FUSE_MS = 2600;
+  /* ---------- 電池組合器：充滿或已完成的任務電池，湊滿 5 個合成脈波方塊 ---------- */
+  const { CB_W, CB_H } = sim;
+  const CB_N = 5, FUSE_MS = 2600;
   const combSlotX = (p, k) => p.x + 3 + k * 4;
   const combItems = p => { const a = []; for (const it of st().items) if (it.comb === p.id) a[it.ci] = it; return a; };
   const combCount = p => st().items.filter(i => i.comb === p.id).length;
@@ -1232,48 +1233,61 @@
       });
     }
   }
+  function canCombine(it) {
+    const t = store.task(it.task);
+    return it.kind === 'battery' && t && !t.fake && !t.fusedAt && (t.achievedAt || store.full(t));
+  }
+  function combCapture(it, p) {
+    if (!canCombine(it)) return false;
+    const slots = combItems(p);
+    let k = 0;
+    while (k < CB_N && slots[k]) k++;
+    if (k === CB_N) return false;
+    delete it.rest;
+    Object.assign(it, { comb: p.id, ci: k, belt: null, s: null, ejected: null, vx: 0, vy: 0 });
+    fire('comb:in', { p, it }); store.dirty();
+    return true;
+  }
   function tickCombs(now) {
-    const s = st();
-    for (const p of s.parts) if (p.type === 'comb') {
-      for (const it of s.items) if (it.comb === p.id) { it.x = combSlotX(p, it.ci) + 0.5; it.y = p.y + CB_H - 1.6; it.vx = it.vy = 0; it.belt = null; it.s = null; }
-      if (p._fuse) { if (now - p._fuse >= FUSE_MS) combFinish(p, now); continue; }
-      const its = combItems(p);
-      if (its.filter(Boolean).length >= CB_N) { p._fuse = reduced ? now - FUSE_MS + 300 : now; fire('comb:fuse', { p }); continue; }
-      for (const it of s.items) {
-        if (it._held && it.ejected === p.id) it.ejected = null;
-        if (it.kind !== 'battery' || it.comb || it.beacon || it.box || it.claw || it.stand || it.lift || it._held || it.wait > 0) continue;
-        const t = store.task(it.task); if (!t || !t.achievedAt || t.fake || t.fusedAt) continue;
-        const B = sim.body(it, null), hit = B.x1 >= p.x && B.x0 <= p.x + CB_W - 1 && B.y1 >= p.y - 0.5 && B.y0 <= p.y + CB_H - 1;
-        // 退出時電池上半截還在槽裡，離開後才允許同一台再次吸入。
-        if (it.ejected === p.id) { if (!hit) it.ejected = null; continue; }
-        if (!hit) continue;
-        const k = [0, 1, 2, 3, 4].find(q => !its[q]); if (k == null) break;
-        delete it.fly; delete it.stand; it.comb = p.id; it.ci = k; its[k] = it;
-        fire('comb:in', { p, it }); store.dirty();
+    for (const p of st().parts) if (p.type === 'comb') {
+      let n = 0;
+      for (const it of combItems(p)) {
+        if (!it) continue;
+        // 裝入後可能取消勾選或新增子任務，不能把未完成的電池合成掉。
+        if (!canCombine(it)) { combRelease(p, it); continue; }
+        it.x = combSlotX(p, it.ci) + 0.5; it.y = p.y + CB_H - 1.6;
+        n++;
       }
+      if (n < CB_N) { p._fuse = null; continue; }
+      if (!p._fuse) { p._fuse = reduced ? now - FUSE_MS + 300 : now; fire('comb:fuse', { p }); }
+      else if (now - p._fuse >= FUSE_MS) combFinish(p, now);
     }
   }
   function combFinish(p, now) {
     const its = combItems(p).filter(Boolean); p._fuse = null;
     if (its.length < CB_N) return;
     let ms = 0; const titles = [];
-    for (const it of its) { const t = store.task(it.task); ms += taskMs(t); if (t) { titles.push(t.title); t.fusedAt = new Date().toISOString(); } removeItem(it, false); }
+    for (const it of its) {
+      const t = store.task(it.task);
+      ms += taskMs(t); titles.push(t.title);
+      t.fusedAt = new Date().toISOString();
+      removeItem(it, false);
+      if (!t.achievedAt) markAchieved(t);
+    }
     const out = p.out || 'down', cx = p.x + CB_W / 2;
     const cube = { id: store.itemId(), kind: 'cube', task: null, sub: null, x: out === 'left' ? p.x - 4.5 : out === 'right' ? p.x + CB_W + 4.5 : cx, y: out === 'down' ? p.y + CB_H + 4 : p.y + CB_H - 1, vx: out === 'left' ? -5 : out === 'right' ? 5 : 0, vy: 0, belt: null, s: null, ejected: null, cube: { ms, n: titles.length, titles } };
     st().items.push(cube); S.born[cube.id] = now;
     stats().cubes++;
     ripple(cx, p.y + 5, 'full'); fire('comb:make', { p, it: cube }); say(`合成脈波方塊：${titles.length} 個任務 · ${durLong(ms)}`, 'ok'); store.dirty();
   }
+  function combRelease(p, it) {
+    delete it.comb; delete it.ci;
+    ejectSpec(p, 'battery', it.task, null, it);
+  }
   function combEject(p) {
     const its = combItems(p).filter(Boolean); if (!its.length || p._fuse) return false;
-    // 手動退出只走底部中央，左右出口仍留給合成的方塊。和充電座一樣每半秒放一顆。
-    const now = performance.now();
-    its.forEach((it, j) => {
-      delete it.comb; delete it.ci;
-      Object.assign(it, { x: p.x + CB_W / 2, y: p.y + CB_H + 0.6, vx: 0, vy: 0, belt: null, s: null, ejected: p.id, wait: j * 0.5 });
-      S.born[it.id] = now + it.wait * 1000;
-    });
-    store.dirty(); return true;
+    for (const it of its) combRelease(p, it);
+    return true;
   }
 
   /* ---------- 脈波框架：放進脈波方塊，能量用完之前一直發出脈波 ---------- */
@@ -1647,7 +1661,7 @@
     for (const p of stands) {
       if (standItem(p)) continue;
       const cx = p.x + 2.5;
-      const it = s.items.find(i => (i.kind === 'battery' || i.kind === 'fbat') && !i.stand && !i.claw && !i.beacon && !i.box && !i.belt && !i._held && !i.lift && !i.fly && !(i.wait > 0) && i.vy >= 0 && Math.abs(i.x - cx) < 2.2 && i.y >= p.y - 1.2 && i.y <= p.y + 1.6);
+      const it = s.items.find(i => (i.kind === 'battery' || i.kind === 'fbat') && !i.comb && !i.stand && !i.claw && !i.beacon && !i.box && !i.belt && !i._held && !i.lift && !i.fly && !(i.wait > 0) && i.vy >= 0 && Math.abs(i.x - cx) < 2.2 && i.y >= p.y - 1.2 && i.y <= p.y + 1.6);
       if (it) { it.stand = p.id; it.x = cx; it.y = p.y + 0.35; it.vx = it.vy = 0; S.standFx[p.id] = now; fire('stand:in', { p, it }); store.dirty(); }
     }
   }
@@ -2402,13 +2416,16 @@
     S.streaks.push({ x0: G.ax, y0: G.ay, x1: r.left + Math.min(r.width, 48) / 2, y1: r.top + r.height / 2, t0: performance.now() + 140, dur: 520, seed: hashStr(it.id), done });
   }
   function rowEl(taskId) { return $('whList').querySelector(`li[data-id="${CSS.escape(taskId)}"] .ttl`); }
+  function markAchieved(t) {
+    t.achievedAt = new Date().toISOString(); S.open.delete(t.id);
+    store.log('achieve', t.id); fire('task:achieve', { task: t });
+  }
   function achieve(it, t) {
     const tab = $('wh').querySelector('[data-tab="ach"]');
     streakTo(it, tab, () => scramble(tab, null, { origin: 0, dur: 420 }));
     ripple(it.x, Math.min(it.y, st().grid.rows - 3), 'full');
     removeItem(it, true, true);
-    t.achievedAt = new Date().toISOString(); S.open.delete(t.id);
-    store.log('achieve', t.id); fire('task:achieve', { task: t });
+    markAchieved(t);
     say(`完成：${t.title}`, 'ok');
   }
   // 任務清單裡充滿的電池點兩下：直接移到完成（電池在場上就從場上收走）
@@ -2449,6 +2466,7 @@
       say(`${t ? t.title : '?'}${it.kind === 'sub' ? ' · ' + (store.sub(t, it.sub) || {}).title : ''} 回到倉庫`);
     },
     capture(it, c) { capture(it, c); },
+    comb: combCapture,
     box(it, p) { fire('box:in', { it, p }); S.boxFx[p.id + 'o'] = performance.now(); },
     boxFull(it, p) { const now = performance.now(); if (now - (S.boxFx[p.id + 'w'] || 0) > 1500) { S.boxFx[p.id + 'w'] = now; fire('ui:warn'); say(`${pname(p)} 滿了（${sim.BOX_MAX} 個）`, 'warn'); } },
     catapult(it, a, b, phase) {
@@ -2467,14 +2485,15 @@
   /* ---------- 充電座 ---------- */
   function ejectSpec(c, kind, task, sub, reuse) {
     const it = reuse || { id: store.itemId(), kind, task, sub: sub || null };
+    const { x0, x1, y1 } = sim.dockBox(c);
     const q = st().items.filter(i => i !== it && i.ejected === c.id);
     const last = Math.max(0, ...q.map(i => i.wait || 0));
-    const near = q.some(i => !(i.wait > 0) && i.y < c.y + CH_H + 9);
+    const near = q.some(i => !(i.wait > 0) && i.y < y1 + 9);
     const wait = q.some(i => i.wait > 0) ? last + 0.5 : near ? 0.5 : 0;
     // 出口朝下：從底部掉出來；朝左右：從側邊底部丟出去
     const side = c.out === 'left' ? -1 : c.out === 'right' ? 1 : 0;
-    if (side) Object.assign(it, { x: side < 0 ? c.x - 1.5 : c.x + CH_W + 0.5, y: c.y + CH_H - 0.4, vx: side * 7, vy: 0, belt: null, s: null, ejected: c.id, wait });
-    else Object.assign(it, { x: c.x + 8.5, y: c.y + CH_H + 0.6, vx: 0, vy: 0, belt: null, s: null, ejected: c.id, wait });
+    const x = side < 0 ? x0 - 1.5 : side > 0 ? x1 + 0.5 : (x0 + x1) / 2;
+    Object.assign(it, { x, y: y1 + (side ? -0.4 : 0.6), vx: side * 7, vy: 0, belt: null, s: null, ejected: c.id, wait });
     if (!st().items.includes(it)) st().items.push(it);
     S.born[it.id] = performance.now() + wait * 1000;
     store.dirty();
@@ -2827,7 +2846,7 @@
     if (p.type === 'rocket') say('火箭炮：選位置或方向，中間放一個按鈕，按按鈕發射');
     if (p.type === 'button') { S.sel = null; say(hostOf(p) ? '按鈕：左鍵按一下觸發，右鍵刪除' : '按鈕：拖到火箭炮、效果生成器的中間或生成器上面；左鍵按、右鍵刪除'); }
     if (p.type === 'monitor') say(p.det ? `${pname(p)} 接上${pname(sim.byId(s, p.det))}：有東西通過就送訊號` : '監測器：綁定充電座或接到通量偵測模塊上，有事情時送訊號給貼著它的效果、火箭炮');
-    if (p.type === 'comb') say('電池組合器：已完成的電池碰到就插進去，湊滿 5 個合成脈波方塊');
+    if (p.type === 'comb') say('電池組合器：收充滿或已完成的任務電池，湊滿 5 顆合成脈波方塊');
     if (p.type === 'frame') say('脈波框架：把脈波方塊放進來，能量用完前會一直發出脈波');
     if (p.type === 'beacon') say('成就燈塔：電池碰到就會自己裝上；監測器可以在沒電時送訊號叫夾子來換');
     if (p.type === 'pad') say(p.belt ? '夾取平臺：東西會停在上面等夾子，把夾子的「夾」對準它' : '夾取平臺：拖到輸送帶上');
@@ -3611,7 +3630,7 @@
     det: '東西穿過去就偵測到；上面接監測器', filt: '裝在箱子正下方照種類分邊輸出，或裝在夾子上決定夾什麼', outlet: '任務電池從這裡出發', charger: '電池放上來充電，一格一個子任務',
     box: '暫存東西；疊在派發點上會自己放出去', stand: '電池插在上面展示；並排會拼起來，可以調高度', clock: '倒數計時，或連到電池上計時', gen: '一直生成石頭或假能量塊',
     rocket: '中間放按鈕，或貼著監測器，發射', fx: '按按鈕或收到訊號就放煙花或音效', text: '寫字；貼著監測器變成程式或顯示板', rock: '測試用的石頭',
-    fbat: '測試用的電池，吃假能量塊', rail: '夾子的軌道；拖兩端調長度', pad: '貼在輸送帶上，東西會停在上面等夾子夾走，後面的排隊', comb: '已完成的電池碰到就插進去，湊滿 5 個合成脈波方塊', frame: '放進脈波方塊，能量用完前一直發出脈波', beacon: '電池碰到就裝上、燈塔亮起來，電慢慢用完；沒電時可以送訊號叫夾子來換', claw: '放在平臺上，在設定的位置夾起東西、搬到另一個位置放下；可以從箱子裡夾', fe: '餵給充電座上的假電池',
+    fbat: '測試用的電池，吃假能量塊', rail: '夾子的軌道；拖兩端調長度', pad: '貼在輸送帶上，東西會停在上面等夾子夾走，後面的排隊', comb: '收充滿或已完成的任務電池，湊滿 5 顆合成脈波方塊', frame: '放進脈波方塊，能量用完前一直發出脈波', beacon: '電池碰到就裝上、燈塔亮起來，電慢慢用完；沒電時可以送訊號叫夾子來換', claw: '放在平臺上，在設定的位置夾起東西、搬到另一個位置放下；可以從箱子裡夾', fe: '餵給充電座上的假電池',
   };
   const LIFT_PV = [['  ====', 'text'], ['  [^]', 'gold'], ['  [^]', 'gold'], ['====', 'text']];
   function previewHTML(type) {
@@ -3697,7 +3716,7 @@
     }
     if (p.type === 'comb') {
       const its = combItems(p).filter(Boolean), out = p.out || 'down';
-      return { desc: `${pname(p)} · ${its.length}/${CB_N} 個已完成的電池${p._fuse ? ' · 合成中…' : its.length ? '：' + its.map(i => short((store.task(i.task) || {}).title || '?', 8)).join('、') : ''} · 湊滿 ${CB_N} 個合成脈波方塊（用過的電池不能再用） · 出口${OUT_T[out]}`,
+      return { desc: `${pname(p)} · ${its.length}/${CB_N} 顆任務電池${p._fuse ? ' · 合成中…' : its.length ? '：' + its.map(i => short((store.task(i.task) || {}).title || '?', 8)).join('、') : ''} · 湊滿 ${CB_N} 顆合成脈波方塊（用過的電池不能再用） · 電池與方塊出口${OUT_T[out]}`,
         acts: [{ act: 'cbo:down', label: '下', on: out === 'down' }, { act: 'cbo:left', label: '左', on: out === 'left' }, { act: 'cbo:right', label: '右', on: out === 'right' }, ...(its.length && !p._fuse ? [{ act: 'cbx', label: '退出電池' }] : []), del] };
     }
     if (p.type === 'frame') {
@@ -4303,7 +4322,7 @@
       const p = st().parts.find(q => q.id === S.sel.id);
       if (p && p.type === 'portal') { e.preventDefault(); rotatePortal(p); return; }
       if (p && p.type === 'det') { e.preventDefault(); rotateDet(p); return; }
-      if (p && (p.type === 'charger' || p.type === 'outlet' || p.type === 'gen' || (p.type === 'box' && !sim.boxOutlet(st(), p)))) { e.preventDefault(); rotateOut(p); return; }
+      if (p && (p.type === 'charger' || p.type === 'comb' || p.type === 'outlet' || p.type === 'gen' || (p.type === 'box' && !sim.boxOutlet(st(), p)))) { e.preventDefault(); rotateOut(p); return; }
       if (p && p.type === 'lift') { e.preventDefault(); setLiftDir(p, p.dir === 'down' ? 'up' : 'down'); return; }
     }
     const s = st(), onStage = e.target === document.body || e.target === stage;

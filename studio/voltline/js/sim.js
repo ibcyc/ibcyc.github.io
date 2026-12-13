@@ -181,7 +181,12 @@
     const g = id => (geo && geo.get(id)) || (sim.byId(st, id) ? sim.geo(st, sim.byId(st, id), null) : null);
     return { T: g(p.top), B: g(p.bot) };
   };
-  sim.chargerBox = c => ({ x0: c.x, x1: c.x + store.CH_W, y0: c.y, y1: c.y + store.CH_H });
+  sim.CB_W = 23; sim.CB_H = 10;
+  sim.dockBox = p => {
+    const comb = p.type === 'comb';
+    return { x0: p.x, x1: p.x + (comb ? sim.CB_W : store.CH_W), y0: p.y, y1: p.y + (comb ? sim.CB_H : store.CH_H) };
+  };
+  sim.chargerBox = sim.dockBox;
   const inBox = (b, x, y) => x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1;
 
   sim.step = (dt, ev) => {
@@ -400,13 +405,15 @@
       }
     }
 
-    // 充電座、虛空
+    // 兩種機器都在每個物理步驟檢查物件的落點，避免快速運送時跳過入口。
     const chargers = st.parts.filter(p => p.type === 'charger');
+    const combs = st.parts.filter(p => p.type === 'comb' && !p._fuse);
     for (const it of items.slice()) {
       if (it._held || it.wait > 0 || it.lift || it.fly || it.box || !st.items.includes(it)) continue;
       if (it.kind === 'cube') { if (it.y > rows - 2 || it.x < -4 || it.x > cols + 4) ev.void(it); continue; }
-      const c = chargers.find(c => it.ejected !== c.id && inBox(sim.chargerBox(c), it.x, it.y));
+      const c = chargers.find(c => it.ejected !== c.id && inBox(sim.dockBox(c), it.x, it.y));
       if (c) { ev.capture(it, c); continue; }
+      if (it.kind === 'battery' && combs.some(p => inBox(sim.dockBox(p), it.x, it.y) && ev.comb(it, p))) continue;
       if (it.y > rows - 2 || it.x < -4 || it.x > cols + 4) ev.void(it);
     }
     if (moving) store.dirty();
