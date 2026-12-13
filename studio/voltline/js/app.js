@@ -21,8 +21,13 @@
   const st = () => store.station();
   const cam = () => st().camera;
   const BAT = '[||||||||||]l';
+  Object.assign(WS.TONE, {
+    steel: [148, 169, 182], enamel: [225, 238, 239], graphite: [80, 99, 114],
+    mineral: [255, 144, 79], violet: [194, 153, 255], amethyst: [134, 98, 202],
+    mint: [99, 245, 180], glow: [255, 206, 104]
+  });
   const NAMES = { comb: '電池組合器', frame: '脈波框架', beacon: '成就燈塔', pad: '夾取平臺', rail: '平臺', claw: '夾子', filt: '篩選器', fbat: '假電池', fe: '假能量塊', stand: '展示架', det: '通量偵測模塊', rocket: '火箭炮', button: '按鈕', monitor: '監測器', fx: '效果生成器', gen: '生成器', box: '箱子', boost: '加速模塊', catapult: '彈射器', lift: '升降機', text: '文字', clock: '時鐘', axle: '轉軸', motor: '馬達', belt: '輸送帶', outlet: '派發點', charger: '充電座', portal: '傳送門', rock: '石頭' };
-  const ROCK = '[[O]]', FE_G = '[<+>]';
+  const FE_G = '[<+>]';
   // 時鐘：外框 21×5，裡面是三列高的七段數字 MM:SS（超過一小時改成 時:分）
   const { W: CLK_W, H: CLK_H } = WS.clockface;
   // 顯示用的完整名稱：c1 → 充電座 1、m2 → 馬達 2
@@ -250,21 +255,36 @@
     });
     ctx.restore();
   }
-  // 名稱用亂碼轉換出現
-  // 石頭 "[[O]]"：沿著輸送帶方向擺，中間的 O 是土色
+  // 三塊等寬的色條，方向跟著輸送帶走。
+  function mineralSquare(cx, cy, tx, ty, now, o) {
+    const d = S.dpr, strip = Math.max(1,Math.round(S.chh*d/3));
+    const side = 3*strip, start = -Math.floor(side/2);
+    const tone = o.sel ? 'gold' : 'mineral';
+    ctx.save();
+    ctx.setTransform(tx,ty,-ty,tx,Math.round(cx*d),Math.round(cy*d));
+    if (!reduced && o.born != null) ctx.globalAlpha *= clamp((now-o.born)/320,0,1);
+    if (o.dissolve != null) ctx.globalAlpha *= 1-clamp(o.dissolve,0,1);
+    for(let i=0;i<3;i++) {
+      ctx.fillStyle = col(tone,1-i*.2);
+      ctx.fillRect(start+i*strip,start,strip,side);
+    }
+    ctx.restore();
+  }
   function drawRock(cx, cy, tx, ty, it, now, o = {}) {
+    if (!it.fe) return mineralSquare(cx, cy, tx, ty, now, o);
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.atan2(ty, tx));
     const seed = hashStr(it.id);
-    const G = it.fe ? FE_G : ROCK;
+    const G = FE_G;
     for (let i = 0; i < G.length; i++) {
       let ch = G[i]; const th = hash01(seed + i * 3.1) * 0.6;
       if (o.born != null) { const q = (now - o.born) / 420; if (q < 1) { if (q < th) continue; if (q < th + 0.32) ch = garbChar(seed + i, now); } }
       if (o.dissolve != null) { if (o.dissolve > th + 0.35) continue; if (o.dissolve > th) ch = garbChar(seed + i, now); }
-      const tone = o.sel ? 'gold' : i === 2 ? (it.fe ? 'yellow' : 'brown') : it.fe ? 'orange' : 'text';
+      const tone = o.sel ? 'gold' : i === 2 ? 'yellow' : 'orange';
       glyphPx(ch, (i - 2) * S.cw, 0, col(tone, i === 2 ? 1 : 0.8));
     }
     ctx.restore();
   }
+  // 名稱用亂碼轉換出現
   function drawLabel(text, cx, cy, now, t0) {
     const cs = cells(text), W = cs.reduce((a, c) => a + c.w, 0), p = (now - t0) / 320;
     let x = cx - W * S.cw / 2;
@@ -382,29 +402,36 @@
   const BOX_G = { battery: '#', sub: '@', rock: 'o', cube: '&' };
   // 箱子開關：開著就一個一個放出去，關著就留在裡面；沒設定過的話，疊在派發點上或裝了篩選器的算開著
   const boxOpen = p => (p.gate ? p.gate === 'open' : !!(sim.boxOutlet(st(), p) || boxFilter(p)));
+  function rowAt(add, x, y, chars, tone, k = 1, main = true) {
+    for (const ch of chars) { if (ch !== ' ') add(x, y, ch, tone, k, main); x++; }
+  }
+
   function boxCells(p, now, add) {
     const op = boxOpen(p), s = st(), its = s.items.filter(i => i.box === p.id).sort((a, b) => a.bt - b.bt), n = its.length, G = sim.boxGeo(p, n);
     if (p._lv == null) p._lv = G.L;
     if (G.L !== p._lv) { S.boxFx[p.id] = { t: now, up: G.L > p._lv }; if (G.L > p._lv) { fire('box:grow', { p }); ripple(p.x + 0.5, G.top + 1, 'pout'); } p._lv = G.L; }
     const fx = S.boxFx[p.id], fp = fx ? (now - fx.t) / 420 : 9;
     const B = [];
-    const edge = (x, y, ch) => B.push(add(x, y, ch, 'text', 0.75, true));
+    const edge = (x, y, ch, tone = 'steel') => B.push(add(x, y, ch, tone, 1, true));
     for (let x = G.left; x <= G.right; x++) {
-      const end = x === G.left || x === G.right;
-      if (end) edge(x, G.top, '+'); else if (x === G.left + 1) edge(x, G.top, '\\'); else if (x === G.right - 1) edge(x, G.top, '/');
-      if (end) edge(x, G.bottom, '+'); else B.push(add(x, G.bottom, '=', op ? 'green' : 'text', op ? 0.85 : 0.75, true));
+      if (x === G.left) edge(x, G.top, '┌');
+      else if (x === G.right) edge(x, G.top, '┐');
+      else if (x === G.left + 1) edge(x, G.top, '\\', 'hi');
+      else if (x === G.right - 1) edge(x, G.top, '/', 'hi');
+      edge(x, G.bottom, x === G.left ? '└' : x === G.right ? '┘' : '─', op ? 'mint' : 'steel');
     }
-    for (let y = G.top + 1; y < G.bottom; y++) { edge(G.left, y, '|'); edge(G.right, y, '|'); }
+    for (let y = G.top + 1; y < G.bottom; y++) { edge(G.left, y, '│'); edge(G.right, y, '│'); }
     // 數量寫在箱底中間
-    if (n) { const t = String(n), x0 = p.x - Math.floor((t.length - 1) / 2); for (let j = 0; j < t.length; j++) add(x0 + j, G.bottom, t[j], n >= sim.BOX_MAX ? 'yellow' : 'hi', 1, true); }
+    const count = String(n), left = p.x - Math.floor(count.length / 2);
+    rowAt(add, left, G.bottom, count, n >= sim.BOX_MAX ? 'yellow' : 'hi');
     its.forEach((it, j) => {
       const r = Math.floor(j / G.per), c = j % G.per, y = G.bottom - 1 - r; if (y <= G.top) return;
       const t = it.task && store.task(it.task), rust = it.kind !== 'rock' && rustOf(t);
-      add(G.left + 1 + c * 2, y, it.fe ? '+' : BOX_G[it.kind] || '?', it.fe ? 'yellow' : rust ? 'brown' : it.kind === 'battery' ? (store.full(t) ? 'green' : 'hi') : it.kind === 'sub' ? 'blue' : 'brown', 0.95);
+      add(G.left + 1 + c * 2, y, it.fe ? '+' : BOX_G[it.kind] || '?', it.fe ? 'hi' : rust ? 'brown' : it.kind === 'battery' ? (store.full(t) ? 'mint' : 'hi') : it.kind === 'sub' ? 'blue' : it.kind === 'cube' ? 'glow' : 'mineral', 0.95);
     });
     // 出口：疊在派發點上就從派發點出去，不畫自己的
     if (!sim.boxOutlet(s, p)) {
-      const ot = op ? 'hi' : 'text', ok = op ? 1 : 0.4, om = p.out === 'left' ? add(G.left - 1, G.bottom, '<', ot, ok, true) : p.out === 'right' ? add(G.right + 1, G.bottom, '>', ot, ok, true) : add(p.x, G.bottom + 1, 'v', ot, ok * 0.9, true);
+      const ot = op ? 'mint' : 'graphite', ok = 1, om = p.out === 'left' ? add(G.left - 1, G.bottom, '<', ot, ok, true) : p.out === 'right' ? add(G.right + 1, G.bottom, '>', ot, ok, true) : add(p.x, G.bottom + 1, 'v', ot, ok * 0.9, true);
       om.keep = true;
     }
     // 剛變大：外框整圈亂碼閃一下、四個角外面冒火花
@@ -978,23 +1005,34 @@
   const beaconItem = p => st().items.find(i => i.beacon === p.id) || null;
   const durText = sec => (sec < 60 ? `${Math.ceil(sec)} 秒` : sec < 3600 ? `${Math.floor(sec / 60)} 分${Math.round(sec % 60) ? ' ' + Math.round(sec % 60) + ' 秒' : ''}` : `${(sec / 3600).toFixed(1)} 小時`);
   function beaconCells(p, now, add) {
-    const it = beaconItem(p), pw = it ? powOf(it) : 0, lit = !!it && pw > 0, x = p.x, y = p.y;
-    const wall = lit ? 'gold' : 'text', wk = lit ? 0.7 : 0.6;
-    // 光：燈亮著的時候，上面三道光、左右兩道光會閃
+    const it = beaconItem(p), pw = it ? powOf(it) : 0;
+    const x = p.x, y = p.y, lit = pw > 0;
+    const metal = lit ? 'enamel' : 'steel', lens = lit ? 'glow' : 'graphite';
+    const beam = reduced ? 1 : .76 + .24 * Math.sin(now / (pw < .2 ? 160 : 450));
     if (lit) {
-      const ph = reduced ? 0 : Math.floor(now / 160);
-      const ray = (rx, ry, ch, i) => { if (reduced || hash01(ph * 3.1 + i * 7.7) > 0.22) add(rx, ry, ch, 'gold', 0.55 + 0.4 * pw, false); };
-      ray(x + 1, y, '\\', 1); ray(x + 4, y, '|', 2); ray(x + 7, y, '/', 3);
-      ray(x, y + 1, '-', 4); ray(x + 1, y + 1, '-', 5); ray(x + 7, y + 1, '-', 6); ray(x + 8, y + 1, '-', 7);
+      rowAt(add, x + 1, y, '\\  │  /', lens, (.55 + .45 * pw) * beam, false);
+      for (const d of [-1,1]) for (let i = 3; i <= 4; i++)
+        add(x+4+d*i,y+1,i===3?'═':'─',lens,(i===3 ? .93 : .73)*beam,false);
     }
-    add(x + 3, y + 1, '(', wall, wk, true); add(x + 4, y + 1, lit ? '@' : 'o', lit ? 'gold' : 'rain', lit ? 1 : 0.5, true); add(x + 5, y + 1, ')', wall, wk, true);
-    add(x + 2, y + 2, '_', wall, wk, true); add(x + 3, y + 2, '/', wall, wk, true); add(x + 4, y + 2, '^', wall, wk, true); add(x + 5, y + 2, '\\', wall, wk, true); add(x + 6, y + 2, '_', wall, wk, true);
-    for (let r = 3; r <= BC_H - 2; r++) { add(x + 2, y + r, '|', wall, wk, true); add(x + 6, y + r, '|', wall, wk, true); }
-    // 玻璃艙：裡面就是原本的電池（畫在物件那一層），這裡只畫名字
-    if (it) { const t = store.task(it.task); if ((S.hover === p.id || isSelId(p.id)) && t) { const lb = short(t.title, 14); for (let j = 0; j < lb.length; j++) add(x + 4.5 - lb.length / 2 + j, y + BC_H, lb[j], 'gold', 0.8); } }
-    else for (let r = 4; r <= BC_H - 3; r++) if (r % 3 === 1) add(x + 4, y + r, '.', 'rain', 0.3);
-    add(x + 2, y + BC_H - 2, '|', wall, wk, true); for (let i = 3; i <= 5; i++) add(x + i, y + BC_H - 2, '_', wall, wk, true); add(x + 6, y + BC_H - 2, '|', wall, wk, true);
-    add(x + 1, y + BC_H - 1, '/', 'text', 0.8, true); for (let i = 2; i <= 6; i++) add(x + i, y + BC_H - 1, '_', 'text', 0.8, true); add(x + 7, y + BC_H - 1, '\\', 'text', 0.8, true);
+    rowAt(add,x+2,y+1,'▐[ ]▌',lens);
+    add(x+4,y+1,lit ? '✦' : 'o',lit?'hi':'rain',lit?1:.5,true);
+    rowAt(add,x+2,y+2,'▀█▄█▀',lens,.95);
+    rowAt(add,x+1,y+3,'▄█▀▀▀█▄',metal);
+    // x+4 的電池艙留空。原版 drawBattery 會在物件層畫入完整的 13 個字元。
+    for (let r=4; r<=11; r++) {
+      const flare = r >= 10;
+      add(x+(flare?1:2),y+r,'▌','steel',.96,true);
+      add(x+(flare?7:6),y+r,'▐','steel',.96,true);
+      if (flare) rowAt(add,x+2,y+r,'/   \\',metal,.83);
+      if (!it && r%3===1) add(x+4,y+r,'·','rain',.45);
+    }
+    rowAt(add,x+1,y+12,'█▀▀▀▀▀█',metal);
+    rowAt(add,x+1,y+13,'▀═[ ]═▀','steel');
+    add(x+4,y+13,lit?'▪':it?'!':'·',lit?'glow':it?'yellow':'rain',1,true);
+    if (it && (S.hover === p.id || isSelId(p.id))) {
+      const task = store.task(it.task);
+      if (task) addText(add,x+4.5,y+BC_H,short(task.title,14),'gold',.8);
+    }
   }
   function beaconInstall(p, it, now) {
     delete it.stand; delete it.box; delete it.bt; delete it.fly; delete it._nb;
@@ -1075,19 +1113,72 @@
   function addText(add, cx, y, text, tone, k) { const cs = cells(text), w = cs.reduce((a, q) => a + q.w, 0); let x = Math.round(cx - w / 2); for (const q of cs) { add(x, y, q.ch, tone, k, false, q.w); x += q.w; } }
 
   /* ---------- 脈波方塊：7×4 的大方塊，帶著 5 個任務的時間 ---------- */
-  function drawCube(cx, cy, it, now, o = {}) {
-    const pw = powOf(it), live = pw > 0, x0 = cx - 3.5, y0 = cy - 2, b = o.born ? Math.min(1, (now - o.born) / 600) : 1;
-    const TONES = ['gold', 'blue', 'green'], ek = live ? 0.65 + 0.3 * Math.sin(now / 380) : 0.45;
-    const edge = o.sel ? 'hi' : live ? 'gold' : 'text';
-    const E = ['.-----.', '|     |', '|     |', "'-----'"];
-    for (let j = 0; j < 4; j++) for (let i = 0; i < 7; i++) {
-      const ch = E[j][i], inner = ch === ' ';
-      if (b < 1 && !reduced && hash01(i * 3.1 + j * 7.3) > b) { put(x0 + i, y0 + j, garbChar(i * 5 + j, now), 'hi', 0.8); continue; }
-      if (!inner) { put(x0 + i, y0 + j, ch, edge, ek); continue; }
-      if (!live) { put(x0 + i, y0 + j, ':', 'rain', 0.4); continue; }
-      const w = reduced ? 0.5 : (Math.sin(i * 0.9 + j * 1.7 - now / 210) + 1) / 2, fill = (i - 1) / 5 < pw + 0.01;
-      put(x0 + i, y0 + j, !fill ? '.' : w > 0.75 ? '@' : w > 0.45 ? '#' : w > 0.2 ? '=' : '-', !fill ? 'rain' : reduced ? 'gold' : TONES[((i + j + Math.floor(now / 260)) % 3 + 3) % 3], fill ? 0.95 : 0.35);
+  // 以實際像素量正方形，避開字型的上下留白及半形字寬差異。
+  function squareAt(x, y, width, height) {
+    const d = S.dpr, side = Math.floor(Math.min(width*S.cw, height*S.chh)*d);
+    return {left:Math.round(sx(x)*d-side/2), top:Math.round(sy(y)*d-side/2), side};
+  }
+
+  // 同一像素尺寸共用 ▓ 的網點，讓每格只需填色一次。
+  const pulsePatterns = new Map();
+  function pulsePattern(dot) {
+    if (!pulsePatterns.has(dot)) {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = dot*2;
+      const g = tile.getContext('2d');
+      g.fillStyle = col('mint',1);
+      g.fillRect(0,0,dot,dot);
+      g.fillRect(dot,dot,dot,dot);
+      pulsePatterns.set(dot,ctx.createPattern(tile,'repeat'));
     }
+    return pulsePatterns.get(dot);
+  }
+
+  // 外形用裝置像素校正，能量圖案維持五欄、三列等寬字元。
+  function drawCube(cx, cy, it, now, o = {}) {
+    const pw = powOf(it), birth = o.born ? Math.min(1, (now-o.born)/600) : 1;
+    const {left,top,side} = squareAt(cx,cy,7,4);
+    if(side<3) return;
+    const live=pw>0, ink=o.sel?'hi':live?'violet':'steel';
+    const phase=reduced?0:now*.00064;
+    const hair=Math.max(1,Math.round(side/88));
+    const gap=Math.max(hair+1,Math.round(side*.037));
+    ctx.save();
+    ctx.setTransform(1,0,0,1,left,top);
+    ctx.fillStyle=BGS;
+    ctx.fillRect(0,0,side,side);
+    // 有缺口的雙框。外圈四角各留一格，讓細線在低倍率下仍然分明。
+    const line=(inset,cut,k)=>{
+      const a=inset+cut, b=side-inset-hair, span=side-2*a;
+      ctx.fillStyle=col(ink,k);
+      ctx.fillRect(a,inset,span,hair); ctx.fillRect(a,b,span,hair);
+      ctx.fillRect(inset,a,hair,span); ctx.fillRect(b,a,hair,span);
+    };
+    line(0,gap,live?1:.55);
+    line(gap,0,live ? .72:.35);
+    const cw=side/8, ch=side/4.5;
+    const x0=(side-cw*5)/2, y0=(side-ch*3)/2;
+    for(let j=0;j<3;j++)for(let i=0;i<5;i++){
+      const x=Math.round(x0+cw*i), y=Math.round(y0+ch*j);
+      const w=Math.round(x0+cw*(i+1))-x, h=Math.round(y0+ch*(j+1))-y;
+      const f=.5+.5*Math.sin(2*Math.PI*((i-2)*.17+(j-1)*.23-phase));
+      const charged=i<5*pw, forming=!reduced&&birth<1&&hash01(i*3.1+j*7.3)>birth;
+      const rank=charged?Math.min(3,Math.floor(f*4)):0;
+      const glyph=forming?garbChar(i*5+j,now):'·=▓█'[rank];
+      const tone=forming?'hi':!charged?'graphite':['amethyst','violet','mint','enamel'][rank];
+      ctx.fillStyle=col(tone,1);
+      if(glyph==='█') ctx.fillRect(x,y,w,h);
+      else if(glyph==='▓'){
+          ctx.fillStyle=pulsePattern(Math.max(1,Math.round(side/54)));
+          ctx.fillRect(x,y,w,h);
+      }else{
+        ctx.save(); ctx.translate(x+w/2,y+h/2);
+        ctx.scale(w/S.cw,h/S.chh);
+        glyphPx(glyph,0,0,col(tone,charged?1:.6),false);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
   }
 
   /* ---------- 電池組合器：已完成的電池碰到就插進 5 個槽，湊滿 5 個合成脈波方塊 ---------- */
@@ -1149,9 +1240,13 @@
       const its = combItems(p);
       if (its.filter(Boolean).length >= CB_N) { p._fuse = reduced ? now - FUSE_MS + 300 : now; fire('comb:fuse', { p }); continue; }
       for (const it of s.items) {
+        if (it._held && it.ejected === p.id) it.ejected = null;
         if (it.kind !== 'battery' || it.comb || it.beacon || it.box || it.claw || it.stand || it.lift || it._held || it.wait > 0) continue;
         const t = store.task(it.task); if (!t || !t.achievedAt || t.fake || t.fusedAt) continue;
-        const B = sim.body(it, null); if (!(B.x1 >= p.x && B.x0 <= p.x + CB_W - 1 && B.y1 >= p.y - 0.5 && B.y0 <= p.y + CB_H - 1)) continue;
+        const B = sim.body(it, null), hit = B.x1 >= p.x && B.x0 <= p.x + CB_W - 1 && B.y1 >= p.y - 0.5 && B.y0 <= p.y + CB_H - 1;
+        // 退出時電池上半截還在槽裡，離開後才允許同一台再次吸入。
+        if (it.ejected === p.id) { if (!hit) it.ejected = null; continue; }
+        if (!hit) continue;
         const k = [0, 1, 2, 3, 4].find(q => !its[q]); if (k == null) break;
         delete it.fly; delete it.stand; it.comb = p.id; it.ci = k; its[k] = it;
         fire('comb:in', { p, it }); store.dirty();
@@ -1171,7 +1266,13 @@
   }
   function combEject(p) {
     const its = combItems(p).filter(Boolean); if (!its.length || p._fuse) return false;
-    its.forEach((it, j) => { delete it.comb; delete it.ci; it.y = p.y - 1; it.vy = -7; it.vx = (j - (its.length - 1) / 2) * 2.5; });
+    // 手動退出只走底部中央，左右出口仍留給合成的方塊。和充電座一樣每半秒放一顆。
+    const now = performance.now();
+    its.forEach((it, j) => {
+      delete it.comb; delete it.ci;
+      Object.assign(it, { x: p.x + CB_W / 2, y: p.y + CB_H + 0.6, vx: 0, vy: 0, belt: null, s: null, ejected: p.id, wait: j * 0.5 });
+      S.born[it.id] = now + it.wait * 1000;
+    });
     store.dirty(); return true;
   }
 
@@ -1179,39 +1280,66 @@
   const FR_W = 17, FR_H = 9, FR_RATE = [[60, '1 小時 → 1 分'], [6, '1 小時 → 10 分'], [1, '跟任務一樣長']];
   const frameCube = p => st().items.find(i => i.frame === p.id) || null;
   const cubeDur = (it, p) => Math.max(30, (it.cube ? it.cube.ms : 0) / 1000 / (p.rate || 60));
+  // 方框的角扣、雙線與光點以同一個正方形為基準。格座標仍供選取、吸附和預覽使用。
   function frameCells(p, now, add) {
-    const it = frameCube(p), pw = it ? powOf(it) : 0, run = !!it && pw > 0, x = p.x, y = p.y;
-    const per = [];
-    for (let c = 0; c < FR_W; c++) per.push([x + c, y]);
-    for (let r = 1; r < FR_H; r++) per.push([x + FR_W - 1, y + r]);
-    for (let c = FR_W - 2; c >= 0; c--) per.push([x + c, y + FR_H - 1]);
-    for (let r = FR_H - 2; r >= 1; r--) per.push([x, y + r]);
-    const TONES = ['gold', 'blue', 'green'];
-    per.forEach(([cx, cy], i) => {
-      const corner = (cx === x || cx === x + FR_W - 1) && (cy === y || cy === y + FR_H - 1), ch = corner ? '#' : cy === y || cy === y + FR_H - 1 ? '=' : '|';
-      if (!run) { add(cx, cy, ch, it ? 'rain' : 'text', it ? 0.5 : 0.7, true); return; }
-      const tone = reduced ? 'gold' : TONES[((Math.floor((i - now / 60) / 5) % 3) + 3) % 3], g = !reduced && hash01(i * 2.3 + Math.floor(now / 80)) < 0.05;
-      add(cx, cy, g ? garbChar(i + x, now) : ch, g ? 'hi' : tone, 0.95, true);
-    });
-    for (const [cx, cy] of [[x + 2, y + 1], [x + FR_W - 3, y + 1], [x + 2, y + FR_H - 2], [x + FR_W - 3, y + FR_H - 2]]) add(cx, cy, '+', run ? 'gold' : 'rain', run ? 0.75 : 0.35, true);
-    if (!it) addText(add, x + FR_W / 2, y + 4, '[      ]', 'rain', 0.35);
-    if (run && !reduced) {
-      // 往外擴散的三圈脈波
-      for (let j = 0; j < 3; j++) {
-        const ph = ((now / 1000) * 0.8 + j / 3) % 1, r = 1 + ph * 9, k = 0.6 * (1 - ph), ch = ph < 0.4 ? '*' : '·';
-        const x0 = Math.round(x - r * 2), x1 = Math.round(x + FR_W - 1 + r * 2), y0 = Math.round(y - r), y1 = Math.round(y + FR_H - 1 + r);
-        for (let c = x0; c <= x1; c += 2) { add(c, y0, ch, TONES[j], k); add(c, y1, ch, TONES[j], k); }
-        for (let rr = y0 + 1; rr < y1; rr++) { add(x0, rr, '·', TONES[j], k); add(x1, rr, '·', TONES[j], k); }
+    const it = frameCube(p), run = !!it && powOf(it)>0;
+    const x=p.x, y=p.y, cx=x+FR_W/2, cy=y+FR_H/2;
+    const {left,top,side:n}=squareAt(cx,cy,FR_W,FR_H);
+    const rim=run?'amethyst':'steel', clasp=run?'violet':it?'graphite':'enamel';
+    const led=run?'mint':'steel';
+    const hair=Math.max(1,Math.round(n/150)), gap=Math.max(hair+1,Math.round(n*.019));
+    const arm=Math.round(n*.157), thick=Math.round(n*.057), rail=Math.round(n*.291);
+    const mid=n/2, sec=reduced?0:now/1000;
+    const mark=(i,j,glyph,tone,k,px,py,w,h,main=true)=>{
+      const c=add(x+i,y+j,glyph,tone,k,main);
+      c.tile=[left+Math.round(px),top+Math.round(py),w,h];
+      c.baseGlyph=glyph;
+      return c;
+    };
+    for(const v of [0,1]){
+      const Y=(size,pad=0)=>v?n-size-pad:pad;
+      const row=v*8;
+      for(const u of [0,1]){
+        const X=(size,pad=0)=>u?n-size-pad:pad;
+        const col0=u*16;
+        for(const pad of [0,gap]){
+          mark(col0,row+1-2*v,'║',rim,.85,X(hair,pad),arm,hair,n-2*arm);
+          mark(u?14:2,row,'═',rim,.95,X(rail-arm,arm),Y(hair,pad),rail-arm,hair);
+        }
+        mark(col0,row,'█',clasp,1,X(arm),Y(thick),arm,thick);
+        mark(col0,row+1-2*v,'█',clasp,1,X(thick),Y(arm-thick,thick),thick,arm-thick);
+        const bar=Math.round(n*.065);
+        mark(u?12:4,row,'─',led,.87,X(bar,rail),Y(hair,Math.round(gap/2)),bar,hair);
+        const dot=Math.max(2,Math.round(n*.019));
+        mark(u?10:6,row,'▪',led,.96,X(dot,Math.round(n*.39)),Y(dot,0),dot,dot);
+        const a=Math.round(n*.053),w=Math.max(1,Math.round(n*.011)),b=Math.round(n*.18);
+        mark(u?14:2,v?6:2,'+',run?'enamel':'steel',.96,X(a,b-a/2),Y(w,b-w/2),a,w);
+        mark(u?14:2,v?6:2,'+',run?'enamel':'steel',.96,X(w,b-w/2),Y(a,b-a/2),w,a);
       }
-      // 上下的光柱、框裡的火花
-      for (let r = 1; r <= 5; r++) { if (hash01(r * 3.3 + Math.floor(now / 100)) < 0.8) add(x + 8, y - r, '|', 'hi', 0.9 - r * 0.15); if (hash01(r * 7.1 + Math.floor(now / 100)) < 0.8) add(x + 8, y + FR_H - 1 + r, '|', 'hi', 0.9 - r * 0.15); }
-      for (let q = 0; q < 7; q++) {
-        const ph = Math.floor(now / 120), cx = x + 1 + Math.floor(hash01(q * 9.7 + ph) * (FR_W - 2)), cy = y + 1 + Math.floor(hash01(q * 4.1 + ph * 1.3) * (FR_H - 2));
-        if (cx >= x + 4 && cx <= x + 12 && cy >= y + 2 && cy <= y + 6) continue;
-        add(cx, cy, garbChar(q * 13 + ph, now), 'blue', 0.75);
+      const radius=Math.max(2,Math.round(n*.025));
+      const jewel=mark(8,row,'◆',led,run ? .92+.08*Math.sin(sec*4):.7,mid-radius,Y(2*radius),2*radius,2*radius);
+      jewel.diamond=true;
+      const bar=Math.round(n*.33), w=Math.max(1,Math.round(n*.014));
+      mark(v?13:3,4,'┃',run?'mint':'graphite',run ? .84+.15*Math.cos(sec*5):.5,Y(w,Math.round(n*.18)),mid-bar/2,w,bar);
+    }
+    if(!it) rowAt(add,x+4,y+4,'[       ]','rain',.48,false);
+    if(run&&!reduced){
+      // 三道方形脈波。連續外移，逐圈淡出，不用亂碼蓋過中央的能量圖案。
+      const dot=Math.max(1,Math.round(n/76));
+      for(let i=0;i<3;i++){
+        const f=(sec*.62+i/3)%1, outer=Math.round(n*(.56+f*.31)), a=(1-f)*.78;
+        for(const sign of [-1,1]){
+          const pos=mid+sign*outer-dot/2;
+          for(let j=-6;j<=6;j++){
+            const q=mid+j*n/10-dot/2;
+            mark(8+j,sign>0?9:-1,'·',i===1?'violet':'mint',a,q,pos,dot,dot,false);
+            if(Math.abs(j)<5) for(const t of [-1,1])
+              mark(sign>0?18:-2,j+4,':','violet',a,pos,q+t*n/43,dot,dot,false);
+          }
+        }
       }
     }
-    if (it) addText(add, x + FR_W / 2, y + FR_H + (run && !reduced ? 5 : 0), run ? `脈波 ${fmt(pw * cubeDur(it, p) * 1000)}` : '能量用完', run ? 'gold' : 'text', run ? 0.9 : 0.5);
+    if(it) addText(add,cx,y+FR_H+(run&&!reduced?4:0),run?'脈波 '+fmt(powOf(it)*cubeDur(it,p)*1000):'能量用完',run?'gold':'text',run ? .9:.5);
   }
   function frameInstall(p, it, now) {
     delete it.box; delete it.bt; delete it.fly; delete it._nf;
@@ -1502,12 +1630,11 @@
   function standCells(p, now, add) {
     const h = standH(p), it = standItem(p), L = standNb(p, -1), R = standNb(p, 1);
     const hot = S.standFx[p.id] && now - S.standFx[p.id] < 320;
-    add(p.x, p.y, '[', 'text', 0.85, true); add(p.x + 1, p.y, '=', 'text', 0.7, true);
-    add(p.x + 2, p.y, it ? (hot && !reduced ? garbChar(p.x * 7, now) : '=') : 'o', it ? (hot ? 'yellow' : 'gold') : 'rain', it ? 0.95 : 0.6, true);
-    add(p.x + 3, p.y, '=', 'text', 0.7, true); add(p.x + 4, p.y, ']', 'text', 0.85, true);
-    for (let r = 1; r <= h; r++) { add(p.x + 1, p.y + r, '|', 'text', 0.6, true); add(p.x + 3, p.y + r, '|', 'text', 0.6, true); }
-    const f = p.y + h + 1;
-    add(p.x, f, L ? '_' : '/', 'text', 0.8, true); for (let i = 1; i < 4; i++) add(p.x + i, f, '_', 'text', 0.7, true); add(p.x + 4, f, R ? '_' : '\\', 'text', 0.8, true);
+    const x=p.x,y=p.y;
+    rowAt(add,x,y,'[═ ═]','enamel');
+    add(x+2,y,it && hot && !reduced ? garbChar(x*7,now) : it ? '╧' : 'o', it ? (hot ? 'yellow' : 'enamel') : 'rain', it ? 1 : .6,true);
+    for(let j=1;j<=h;j++) rowAt(add,x+1,y+j,'│ │','steel');
+    rowAt(add,x,y+h+1,(L?'═':'╱')+'═══'+(R?'═':'╲'),'steel');
   }
   // 插著的電池固定在插座上；沒插東西的展示架接住掉下來的電池
   function tickStands(now) {
@@ -1804,6 +1931,36 @@
     const pts = []; for (let i = 1; i < 40; i++) { const k = i / 40; pts.push([Math.floor(x0 + (x1 - x0) * k), Math.floor(y0 + (y1 - y0) * k - h * 4 * k * (1 - k))]); }
     return pts;
   }
+  // 改寫現有邊框的字形，保留位置與陣列順序，讓石頭干擾特效仍命中相同的格子。
+  function chargerShell(p, border, add) {
+    const n = slotCount(p);
+    const contacts = n ? Array.from({length:n}, (_,i)=>slotX(p,i)-p.x) : [3,8,13];
+
+    for (const c of border) {
+      if (!c.main || c.keep) continue;
+      const x=c.x-p.x, y=c.y-p.y;
+      if (y===0) {
+
+        c.ch=x===0?'╔':x===16?'╗':contacts.includes(x)?' ':'═';
+      } else if (y===8) {
+        c.ch=x===0?'╚':x===16?'╝':n && contacts.includes(x-1)?']':n && contacts.includes(x+1)?'[':'═';
+      } else c.ch=y===2 || y===6 ? (x?'▐':'▌') : y===4?'#':'║';
+      c.tone = y===0 || y===4 ? 'enamel' : 'steel'; c.k=.95;
+    }
+    for (let x=2;x<16;x+=2) if(!contacts.includes(x)) add(p.x+x,p.y,'═','enamel',.95);
+    for (const center of contacts) {
+      const x = p.x+center;
+      for (const d of [-1,1]) {
+        for(let y=1; y<7; y++) add(x+2*d,p.y+y,'│','steel',.53);
+        add(x+2*d,p.y+7,d<0?'└':'┘','steel',.8);
+      }
+      if (!n) {
+        for(let y=2;y<=6;y+=2) add(x,p.y+y,'·','rain',.5);
+        add(x,p.y+7,'▬','steel',.7);
+      }
+    }
+  }
+
   function partCells(p, now, gm) {
     const s = st(), L = [];
     const add = (x, y, ch, tone, k, main = false, w = 1) => { const c = { x, y, ch, tone, k, main, w }; L.push(c); return c; };
@@ -1889,11 +2046,12 @@
       }
       const om = p.out === 'left' ? add(p.x - 1, p.y + CH_H - 1, '<', 'hi', 1, true) : p.out === 'right' ? add(p.x + CH_W, p.y + CH_H - 1, '>', 'hi', 1, true) : add(p.x + 8, p.y + CH_H, 'v', 'hi', 0.9, true);
       om.keep = true;
+      chargerShell(p, L, add);
       // 剛吃到石頭：外框有一半的字亂跳、變黃，持續 0.65 秒
       const nt = S.noise[p.id] != null ? now - S.noise[p.id] : Infinity;
       if (nt < 650 && !reduced) L.forEach((c, i) => { if (c.main && hash01(i * 7.3 + Math.floor(now / 45) * 1.7) < 0.5 * (1 - nt / 650) + 0.15) { c.ch = garbChar(i * 13 + p.x, now); c.tone = 'yellow'; c.k = 0.9; } });
     } else if (p.type === 'rock') {
-      for (let i = 0; i < ROCK.length; i++) add(p.x + i, p.y, ROCK[i], i === 2 ? 'brown' : 'text', i === 2 ? 1 : 0.8, true);
+      add(p.x + 2, p.y, '█', 'mineral', 1, true).mineral = true;
     } else if (p.type === 'fe') {
       for (let i = 0; i < FE_G.length; i++) add(p.x + i, p.y, FE_G[i], i === 2 ? 'yellow' : 'orange', 1, true);
     } else if (p.type === 'fbat') {
@@ -1938,6 +2096,20 @@
       if (born != null) { const p = (now - born) / 420; if (p < 1) { const th = hash01(seed + i * 3.1) * 0.6; if (p < th) continue; if (p < th + 0.32) ch = garbChar(seed + i, now); } }
       if (hov) { const t = now - S.hoverT0 - Math.hypot(c.x - S.hx, (c.y - S.hy) * 1.8) * 26; if (t > 0 && t < 140) ch = garbChar(seed + i * 7, now); }
       const sg = sel && !c.keep;   // keep：選中時也維持原樣（時鐘沒亮的段落）
+      if (c.mineral) {
+        mineralSquare(sx(c.x+.5), sy(c.y+.5), 1, 0, now, {sel:sg});
+        continue;
+      }
+      if (c.tile && ch===c.baseGlyph) {
+        ctx.fillStyle = col(sg?'gold':c.tone,(sg?Math.max(.9,c.k):c.k)*kMul);
+        const rect = c.tile;
+        const d=S.dpr;
+        if (c.diamond) {
+          const mx=(rect[0]+rect[2]/2)/d,my=(rect[1]+rect[3]/2)/d,r=rect[2]/(2*d);
+          ctx.beginPath();ctx.moveTo(mx,my-r);ctx.lineTo(mx+r,my);ctx.lineTo(mx,my+r);ctx.lineTo(mx-r,my);ctx.closePath();ctx.fill();
+        } else ctx.fillRect(rect[0]/d,rect[1]/d,rect[2]/d,rect[3]/d);
+        continue;
+      }
       put(c.x, c.y, ch, sg ? 'gold' : c.tone, Math.min(1, sg ? Math.max(c.k, 0.9) * kMul : c.k * kMul), c.w);
     }
   }
@@ -3443,6 +3615,12 @@
   };
   const LIFT_PV = [['  ====', 'text'], ['  [^]', 'gold'], ['  [^]', 'gold'], ['====', 'text']];
   function previewHTML(type) {
+    if (type==='frame') {
+      const cap='██═─ ▪  ◆  ▪ ─═██', cross='║ +           + ║', rail='║  ┃         ┃  ║';
+      return [cap,'█               █',cross,rail,'║  ┃[       ]┃  ║',rail,cross,'█               █',cap]
+        .map(row=>'<span style="color:'+col('steel',1)+'">'+row+'</span>').join('\n');
+    }
+    if (type==='rock') return '<span style="display:inline-flex;width:1.15em;height:1.15em;vertical-align:middle">'+[1,.8,.6].map(k=>'<span style="flex:1;background:'+col('mineral',k)+'"></span>').join('')+'</span>';
     const esc = c => (c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '&' ? '&amp;' : c);
     if (type === 'lift') return LIFT_PV.map(([t, tone]) => `<span style="color:${col(tone, 0.9)}">${[...t].map(esc).join('')}</span>`).join('\n');
     let L;
