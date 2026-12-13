@@ -12,7 +12,7 @@
     // 拿起、放下、做出來、刪掉
     'part:pick': 'pick', 'item:pick': 'pick',
     'part:drop': 'drop', 'item:drop': 'drop', 'text:commit': 'drop',
-    'part:new': 'build',
+    'part:new': 'build', 'part:snap': 'snap',
     'part:delete': 'remove', 'item:delete': 'remove', 'task:delete': 'remove', 'sub:delete': 'remove',
     // 接上、取消連接
     'belt:connect': 'link', 'clock:link': 'link', 'clock:unlink': 'unlink',
@@ -22,7 +22,7 @@
     'charger:dock': 'dock', 'charger:eject': 'eject', 'charger:grind': 'grind',
     'clock:alarm': 'alarm', 'text:key': 'type', 'lift:start': 'lift', 'lift:end': 'clank',
     'box:in': 'dock', 'box:out': 'eject', 'box:grow': 'grow', 'cat:launch': 'launch', 'cat:land': 'clank', 'gen:make': 'eject',
-    'btn:press': 'press', 'rk:fire': 'rkFire', 'rk:boom': 'boom', 'mon:signal': 'signal', 'det:pass': 'blip', 'stand:in': 'dock', 'fw:up': 'fwUp', 'fw:pop': 'fwPop',
+    'btn:press': 'press', 'rk:fire': 'rkFire', 'rk:boom': 'boom', 'mon:signal': 'signal', 'det:pass': 'blip', 'stand:in': 'dock', 'claw:grab': 'grab', 'beacon:in': 'dock', 'comb:in': 'dock', 'comb:fuse': 'fuse', 'comb:make': 'snap', 'frame:in': 'pulse', 'frame:empty': 'motorOff', 'beacon:empty': 'motorOff', 'beacon:out': 'drop', 'claw:drop': 'drop', 'claw:start': 'motorOn', 'fw:up': 'fwUp', 'fw:pop': 'fwPop',
     // 任務進度
     'task:start': 'start', 'sub:start': 'start', 'clock:start': 'start',
     'task:pause': 'pause', 'sub:pause': 'pause', 'clock:pause': 'pause',
@@ -45,5 +45,7 @@
   });
   // 所有按鈕都有一聲輕的點擊（按鈕自己有聲音時會被上面的規則略過）
   document.addEventListener('click', e => { if (e.target.closest('button')) WS.emit('ui:click'); });
+  // 效果生成器、程式裡的「叮 咚 嗶 鈴 音階」：要帶音高，所以不走上面的表
+  WS.on('fx:sound', d => { if (d) WS.audio.sfx('fx_' + d.snd, 0, d.shift || 0); });
   WS.sfxMap = MAP;
 })();

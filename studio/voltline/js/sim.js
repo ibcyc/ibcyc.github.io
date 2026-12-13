@@ -70,7 +70,7 @@
       for (const [id, r] of mine) if (br.has(id) && br.get(id) !== r) bad = true;
       if (bad) { jam.add(c); continue; }
       for (const [id, r] of mine) br.set(id, r);
-      // 馬達正下方的加速器：整串輸送帶跟著變快（兩個馬達都有就取快的）
+      // 馬達正下方的加速模塊：整串輸送帶跟著變快（兩個馬達都有就取快的）
       const k = sim.boostMul(st, m);
       for (const id of mine.keys()) bk.set(id, Math.max(bk.get(id) || 0, k));
     }
@@ -89,11 +89,11 @@
     const L = Math.hypot(x1 - x0, (y1 - y0) * ASPECT) || 0.001;
     return { id: b.id, a0: p.id, a1: q.id, x0, y0, x1, y1, L, r: pw ? pw.br.get(b.id) || 0 : 0, k: pw ? pw.bk.get(b.id) || 1 : 1 };
   };
-  // 加速器倍率：馬達正下方那格；升降機看 lift 欄位
-  sim.boostMul = (st, m) => { const b = st.parts.find(q => q.type === 'boost' && !q.lift && !q.gen && q.x === m.x && q.y === m.y + 1); return b ? b.mul * (b._burst > performance.now() ? 2 : 1) : 1; };
+  // 加速模塊倍率：馬達正下方那格；升降機看 lift 欄位
+  sim.boostMul = (st, m) => { const b = st.parts.find(q => q.type === 'boost' && !q.lift && !q.gen && !q.claw && q.x === m.x && q.y === m.y + 1); return b ? b.mul * (b._burst > performance.now() ? 2 : 1) : 1; };
   sim.liftMul = (st, e) => { const b = st.parts.find(q => q.type === 'boost' && q.lift === e.id); return b ? b.mul * (b._burst > performance.now() ? 2 : 1) : 1; };
 
-  // 暫存箱：東西越多箱子越大。等級 L：內寬 5+2L、內高 1+L，每一列放 3+L 個（一個字一個空格）
+  // 箱子：東西越多箱子越大。等級 L：內寬 5+2L、內高 1+L，每一列放 3+L 個（一個字一個空格）
   sim.BOX_MAX = 30;
   sim.boxLevel = n => { let L = 0; while (L < 4 && (3 + L) * (1 + L) < n) L++; return L; };
   sim.boxGeo = (p, n) => {
@@ -101,7 +101,7 @@
     return { L, iw: 5 + 2 * L, ih: 1 + L, per: 3 + L, left: p.x - half, right: p.x + half, top: p.y - L - 2, bottom: p.y };
   };
   sim.boxCount = (st, p) => st.items.reduce((a, i) => a + (i.box === p.id ? 1 : 0), 0);
-  // 疊在派發點正上方的暫存箱：放出來的東西從派發點出去
+  // 疊在派發點正上方的箱子：放出來的東西從派發點出去
   sim.boxOutlet = (st, p) => st.parts.find(o => o.type === 'outlet' && o.y === p.y + 1 && o.x + 2 === p.x) || null;
   // 派發點出口的位置與速度。東西的 y 是「底部」：一出來就在出口正下方，
   // 下面最近的輸送帶一定接得到（以前電池整顆放在出口下面，底部會跑到近的輸送帶下面直接掉下去）
@@ -115,7 +115,7 @@
     return side ? { x: side < 0 ? G.left - 1.5 : G.right + 2.5, y: p.y + 0.9, vx: side * 6 } : { x: p.x + 0.5, y: p.y + 1.6, vx: 0 };
   };
   sim.posOn = (G, s) => { const f = Math.max(0, Math.min(1, s / G.L)); return { x: G.x0 + (G.x1 - G.x0) * f, y: G.y0 + (G.y1 - G.y0) * f }; };
-  sim.foot = it => (it.kind === 'battery' ? 2 : it.kind === 'rock' ? 5 : 6);   // 沿輸送帶佔的寬度
+  sim.foot = it => (it.kind === 'battery' ? 2 : it.kind === 'rock' ? 5 : it.kind === 'cube' ? 8 : 6);   // 沿輸送帶佔的寬度
 
   sim.spawn = (kind, task, sub, outletId) => {
     const st = store.station();
@@ -147,6 +147,7 @@
     if (G && Math.abs(G.x1 - G.x0) < 0.3) {
       const sd = G.r > 0 ? -1 : 1;   // 往下流掛右邊、往上流掛左邊（跟 app 一樣）
       if (it.kind === 'battery') return sd > 0 ? { x0: it.x + 0.6, x1: it.x + 13.6, y0: it.y - 0.5, y1: it.y + 0.5, cx: it.x + 7.1, cy: it.y } : { x0: it.x - 13.6, x1: it.x - 0.6, y0: it.y - 0.5, y1: it.y + 0.5, cx: it.x - 7.1, cy: it.y };
+      if (it.kind === 'cube') { const c = it.x + sd * 4.5; return { x0: c - 3.5, x1: c + 3.5, y0: it.y - 2, y1: it.y + 2, cx: c, cy: it.y }; }
       const c = it.x + sd * (it.kind === 'rock' ? 3.5 : 4), h = it.kind === 'rock' ? 2.5 : 3;
       return { x0: c - h - 0.5, x1: c + h + 0.5, y0: it.y - 0.5, y1: it.y + 0.5, cx: c, cy: it.y };
     }
@@ -156,6 +157,8 @@
     if (ny > 1e-6 || (Math.abs(ny) <= 1e-6 && nx > 0)) { nx = -nx; ny = -ny; }
     // (u, v) 是以「列高」為單位的畫面方向位移；橫向換成格要乘 ASPECT
     const lift = G ? 0.5 : 0, P = (u, v) => [it.x + (nx * lift + u) * ASPECT, it.y + ny * lift + v];
+    // 脈波方塊：7×4，底邊貼著表面
+    if (it.kind === 'cube') { const c = P(nx * 2, ny * 2); return { x0: c[0] - 3.5, x1: c[0] + 3.5, y0: c[1] - 2, y1: c[1] + 2, cx: c[0], cy: c[1] }; }
     let a, b;
     if (it.kind === 'battery') { a = P(0, 0); b = P(nx * 13 / ASPECT, ny * 13 / ASPECT); }
     else {
@@ -183,7 +186,7 @@
 
   sim.step = (dt, ev) => {
     const st = store.station();
-    const items = st.items.filter(i => !i.box && !i.stand);
+    const items = st.items.filter(i => !i.box && !i.stand && !i.claw && !i.beacon && !i.comb && !i.frame);
     if (!items.length) return;
     const { beltSpeed: spd, gravity: g } = store.state.settings;
     const { cols, rows } = st.grid;
@@ -218,6 +221,13 @@
       e._cs = (e.x + e.w / 2 - S_.x0) / (S_.x1 - S_.x0) * S_.L; e._src = S_.id;
       if (e._busy > 0) { if (!liftStop.has(S_.id)) liftStop.set(S_.id, []); liftStop.get(S_.id).push(e._cs); }
     }
+    // 夾取平臺：輸送帶上的停止點（東西停在平臺中間）
+    const padStop = new Map();
+    for (const p of st.parts) if (p.type === 'pad' && p.belt && !p.off) {
+      const G = geo.get(p.belt); if (!G || Math.abs(G.x1 - G.x0) < 0.3) continue;
+      const cs = (p.x + 3.5 - G.x0) / (G.x1 - G.x0) * G.L; if (cs < 0 || cs > G.L) continue;
+      if (!padStop.has(G.id)) padStop.set(G.id, []); padStop.get(G.id).push(cs);
+    }
     let moving = false;
     for (const G of G_) {
       if (!G.r) continue;
@@ -235,6 +245,10 @@
           const gap = sim.foot(it) / 2 + 1.5;
           if (G.r > 0 && it.s <= cs - gap + 0.01 && ns > cs - gap) ns = Math.max(it.s, cs - gap);
           if (G.r < 0 && it.s >= cs + gap - 0.01 && ns < cs + gap) ns = Math.min(it.s, cs + gap);
+        }
+        for (const cs of padStop.get(G.id) || []) {
+          if (G.r > 0 && it.s <= cs + 0.01 && ns > cs) ns = Math.max(it.s, cs);
+          if (G.r < 0 && it.s >= cs - 0.01 && ns < cs) ns = Math.min(it.s, cs);
         }
         if (ns !== it.s) moving = true;
         it.s = ns; prev = it;
@@ -300,7 +314,7 @@
       else { it.x = nx; it.y = ny; moving = true; }
     }
 
-    // 暫存箱：從上面的開口掉進去就收起來（滿了就彈開）
+    // 箱子：從上面的開口掉進去就收起來（滿了就彈開）
     for (const p of st.parts) {
       if (p.type !== 'box') continue;
       const n = sim.boxCount(st, p), B = sim.boxGeo(p, n), capY = B.top + 1;
@@ -384,6 +398,7 @@
     const chargers = st.parts.filter(p => p.type === 'charger');
     for (const it of items.slice()) {
       if (it._held || it.wait > 0 || it.lift || it.fly || it.box || !st.items.includes(it)) continue;
+      if (it.kind === 'cube') { if (it.y > rows - 2 || it.x < -4 || it.x > cols + 4) ev.void(it); continue; }
       const c = chargers.find(c => it.ejected !== c.id && inBox(sim.chargerBox(c), it.x, it.y));
       if (c) { ev.capture(it, c); continue; }
       if (it.y > rows - 2 || it.x < -4 || it.x > cols + 4) ev.void(it);

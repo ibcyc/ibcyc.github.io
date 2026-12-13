@@ -160,7 +160,7 @@
     lift:      [[33, 0, 0.5, 0.05, 'sawtooth', 38], [400, 0, 0.45, 0.04, 'noise', 700], [45, 0.02, 0.12, 0.06, 'square']],
     // 彈射器：彈簧一壓一彈，音高往上滑
     launch:    [[38, 0, 0.07, 0.07, 'triangle'], [45, 0.07, 0.3, 0.09, 'triangle', 64], [700, 0.07, 0.2, 0.03, 'noise', 1400]],
-    // 暫存箱變大：木箱撐開的低音「啵」
+    // 箱子變大：木箱撐開的低音「啵」
     grow:      [[43, 0, 0.14, 0.1, 'sine', 50], [48, 0.08, 0.2, 0.06, 'triangle'], [300, 0, 0.1, 0.03, 'noise', 500]],
     // 按鈕：短短一下「喀」
     press:     [[45, 0, 0.06, 0.09, 'triangle'], [1500, 0, 0.03, 0.04, 'noise', 700]],
@@ -169,6 +169,15 @@
     boom:      [[33, 0, 0.7, 0.2, 'sine', 22], [900, 0, 0.9, 0.12, 'noise', 90], [40, 0.02, 0.25, 0.06, 'triangle', 28]],
     // 監測器送出訊號：兩個輕的音
     blip:      [[64, 0, 0.05, 0.035, 'sine']],
+    // 效果生成器的音效（都偏低、偏柔）
+    fx_ding:   [[67, 0, 0.55, 0.05, 'sine'], [79, 0, 0.25, 0.012, 'sine']],
+    fx_dong:   [[43, 0, 0.3, 0.13, 'sine', 31], [320, 0, 0.07, 0.035, 'noise', 120]],
+    fx_beep:   [[69, 0, 0.12, 0.02, 'square']],
+    fx_bell:   [[64, 0, 1.0, 0.04, 'sine'], [76, 0, 0.6, 0.012, 'sine'], [71, 0.01, 0.7, 0.01, 'triangle']],
+    fuse:      [[45, 0, 0.7, 0.05, 'triangle', 57], [52, 0.35, 0.6, 0.05, 'triangle', 64], [57, 0.8, 0.6, 0.05, 'sine', 69], [64, 1.3, 0.5, 0.05, 'sine', 69], [57, 2.3, 0.9, 0.06, 'triangle']],
+    pulse:     [[43, 0, 0.5, 0.06, 'triangle', 55], [55, 0.2, 0.7, 0.04, 'sine'], [62, 0.45, 0.9, 0.035, 'sine']],
+    grab:      [[50, 0, 0.07, 0.05, 'square'], [45, 0.05, 0.14, 0.06, 'triangle']],
+    snap:      [[60, 0, 0.07, 0.06, 'triangle'], [67, 0.07, 0.18, 0.06, 'triangle']],
     signal:    [[62, 0, 0.09, 0.06, 'triangle'], [69, 0.09, 0.14, 0.05, 'triangle']],
     // 煙花：往上的哨音、炸開的悶響，接著一陣細碎的劈啪
     fwUp:      [[300, 0, 0.7, 0.04, 'noise', 1500], [60, 0, 0.6, 0.025, 'sine', 72]],
@@ -203,15 +212,16 @@
     src.start(t); src.stop(t + len + 0.05);
   }
   // delay：秒，讓同一瞬間的兩個聲音錯開
-  function sfx(name, delay = 0) {
+  // shift：整個配方移調幾個半音（效果生成器的音高、音階用）
+  function sfx(name, delay = 0, shift = 0) {
     if (!WS.audio.sfxOn || !unlocked || !RECIPES[name]) return false;
-    const now = performance.now();
-    if (now - (last[name] || 0) < 45) return false;            // 同一個音效不要疊太密
-    last[name] = now;
+    const now = performance.now(), key = name + ':' + shift;
+    if (now - (last[key] || 0) < 45) return false;            // 同一個音效不要疊太密
+    last[key] = now;
     if (!ac) init();
     if (ac.state !== 'running') ac.resume();
     const t0 = ac.currentTime + 0.01 + delay;
-    for (const n of RECIPES[name]) note(t0, n);
+    for (const n of RECIPES[name]) note(t0, shift && n[4] !== 'noise' ? [n[0] + shift, n[1], n[2], n[3], n[4], n[5] != null ? n[5] + shift : n[5], n[6]] : n);
     return true;
   }
 

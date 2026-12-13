@@ -21,7 +21,7 @@
   const st = () => store.station();
   const cam = () => st().camera;
   const BAT = '[||||||||||]l';
-  const NAMES = { filt: '篩選器', fbat: '假電池', fe: '假能量塊', stand: '展示架', det: '通量檢測機', rocket: '火箭炮', button: '按鈕', monitor: '監測器', fx: '效果', gen: '生成器', box: '暫存箱', boost: '加速器', catapult: '彈射器', lift: '升降機', text: '文字', clock: '時鐘', axle: '轉軸', motor: '馬達', belt: '輸送帶', outlet: '派發點', charger: '充電座', portal: '傳送門', rock: '石頭' };
+  const NAMES = { comb: '電池組合器', frame: '脈波框架', beacon: '成就燈塔', pad: '夾取平臺', rail: '平臺', claw: '夾子', filt: '篩選器', fbat: '假電池', fe: '假能量塊', stand: '展示架', det: '通量偵測模塊', rocket: '火箭炮', button: '按鈕', monitor: '監測器', fx: '效果生成器', gen: '生成器', box: '箱子', boost: '加速模塊', catapult: '彈射器', lift: '升降機', text: '文字', clock: '時鐘', axle: '轉軸', motor: '馬達', belt: '輸送帶', outlet: '派發點', charger: '充電座', portal: '傳送門', rock: '石頭' };
   const ROCK = '[[O]]', FE_G = '[<+>]';
   // 時鐘：外框 21×5，裡面是三列高的七段數字 MM:SS（超過一小時改成 時:分）
   const { W: CLK_W, H: CLK_H } = WS.clockface;
@@ -55,7 +55,7 @@
     tab: 'tasks', open: new Set(), delConfirm: null,
     ghosts: [], streaks: [], born: {}, pulse: null, evict: null, ejectQ: [], flash: {}, slotFx: {},
     fs: 13, cw: 8, chh: 15, ox: 0, oy: 0, vw: 0, vh: 0, W: 0, H: 0, dpr: 1, rain: [], rcols: 0, rrows: 0,
-    rxAt: {}, rxFx: {}, monN: {}, txFx: {}, detName: {}, filtFx: {}, filtHit: null, standFx: {}, detIn: {}, detLast: {}, detFx: {}, detN: {}, ruleN: {}, ruleFx: {}, whSig: '', inSig: '', inSelId: '', cuiSig: '', last: performance.now(), uiT: 0, tmT: 0, panel: null, hist: [], hi: -1
+    rxAt: {}, rxFx: {}, monN: {}, txFx: {}, detName: {}, filtFx: {}, filtHit: null, clawPick: null, snapFx: null, standFx: {}, detIn: {}, detLast: {}, detFx: {}, detN: {}, ruleN: {}, ruleFx: {}, whSig: '', inSig: '', inSelId: '', cuiSig: '', last: performance.now(), uiT: 0, tmT: 0, panel: null, hist: [], hi: -1
   };
 
   /* ---------- 格子與視角 ---------- */
@@ -197,7 +197,8 @@
     return RUST[Math.floor(hash01(i * 3.3 + hashStr(t.id)) * RUST.length)];
   }
   function drawBattery(ax, ay, nx, ny, t, now, o = {}) {
-    const lv = t ? store.level(t) : 0, full = t ? store.full(t) : false, rust = rustOf(t);
+    // o.pow：燈塔電量用掉一些的電池，格子改成顯示燈塔電量（黃色）
+    const pw = o.pow != null && o.pow < 1, lv = pw ? Math.ceil(o.pow * 10) : t ? store.level(t) : 0, full = !pw && t ? store.full(t) : false, rust = rustOf(t);
     const fl = t && S.flash[t.id];
     // 方向朝左（往右上斜的輸送帶）：整個轉半圈再倒著排，字才不會上下顛倒
     const flip = nx < -1e-6;
@@ -206,7 +207,7 @@
       let ch = BAT[i], tone, k;
       if (i >= 1 && i <= 10) {
         const f = i - 1 < lv;
-        tone = full ? 'green' : f ? 'hi' : 'rain'; k = f ? 1 : 0.22;
+        tone = full ? 'green' : f ? (pw ? 'yellow' : 'hi') : 'rain'; k = f ? 1 : 0.22;
         if (o.chg != null && i - 1 === lv) { tone = 'blue'; k = 0.95; if (!reduced) ch = garbChar(o.chg, now); }
         if (fl && f && i - 1 >= fl.from && now < fl.until) ch = garbChar(i * 13 + 7, now);
       } else { tone = o.sel ? 'gold' : full ? 'green' : 'text'; k = 0.85; }
@@ -377,10 +378,12 @@
       plat(Math.floor(p._ry0 + (p._ry1 - p._ry0) * q));
     } else plat(home);
   }
-  // 暫存箱：上面是漏斗形的開口，裡面一個字一個東西；東西多了箱子往上、往兩邊長大
-  const BOX_G = { battery: '#', sub: '@', rock: 'o' };
+  // 箱子：上面是漏斗形的開口，裡面一個字一個東西；東西多了箱子往上、往兩邊長大
+  const BOX_G = { battery: '#', sub: '@', rock: 'o', cube: '&' };
+  // 箱子開關：開著就一個一個放出去，關著就留在裡面；沒設定過的話，疊在派發點上或裝了篩選器的算開著
+  const boxOpen = p => (p.gate ? p.gate === 'open' : !!(sim.boxOutlet(st(), p) || boxFilter(p)));
   function boxCells(p, now, add) {
-    const s = st(), its = s.items.filter(i => i.box === p.id).sort((a, b) => a.bt - b.bt), n = its.length, G = sim.boxGeo(p, n);
+    const op = boxOpen(p), s = st(), its = s.items.filter(i => i.box === p.id).sort((a, b) => a.bt - b.bt), n = its.length, G = sim.boxGeo(p, n);
     if (p._lv == null) p._lv = G.L;
     if (G.L !== p._lv) { S.boxFx[p.id] = { t: now, up: G.L > p._lv }; if (G.L > p._lv) { fire('box:grow', { p }); ripple(p.x + 0.5, G.top + 1, 'pout'); } p._lv = G.L; }
     const fx = S.boxFx[p.id], fp = fx ? (now - fx.t) / 420 : 9;
@@ -389,7 +392,7 @@
     for (let x = G.left; x <= G.right; x++) {
       const end = x === G.left || x === G.right;
       if (end) edge(x, G.top, '+'); else if (x === G.left + 1) edge(x, G.top, '\\'); else if (x === G.right - 1) edge(x, G.top, '/');
-      edge(x, G.bottom, end ? '+' : '=');
+      if (end) edge(x, G.bottom, '+'); else B.push(add(x, G.bottom, '=', op ? 'green' : 'text', op ? 0.85 : 0.75, true));
     }
     for (let y = G.top + 1; y < G.bottom; y++) { edge(G.left, y, '|'); edge(G.right, y, '|'); }
     // 數量寫在箱底中間
@@ -401,7 +404,7 @@
     });
     // 出口：疊在派發點上就從派發點出去，不畫自己的
     if (!sim.boxOutlet(s, p)) {
-      const om = p.out === 'left' ? add(G.left - 1, G.bottom, '<', 'hi', 1, true) : p.out === 'right' ? add(G.right + 1, G.bottom, '>', 'hi', 1, true) : add(p.x, G.bottom + 1, 'v', 'hi', 0.9, true);
+      const ot = op ? 'hi' : 'text', ok = op ? 1 : 0.4, om = p.out === 'left' ? add(G.left - 1, G.bottom, '<', ot, ok, true) : p.out === 'right' ? add(G.right + 1, G.bottom, '>', ot, ok, true) : add(p.x, G.bottom + 1, 'v', ot, ok * 0.9, true);
       om.keep = true;
     }
     // 剛變大：外框整圈亂碼閃一下、四個角外面冒火花
@@ -412,12 +415,13 @@
     const pulse = S.boxFx[p.id + 'o'], pp = pulse ? (now - pulse) / 300 : 9;
     if (pp < 1 && !reduced) add(p.x, G.top + 1, garbChar(p.x * 5, now), 'hi', 0.9);
   }
-  // 加速器：[2x] [16x] [.5x]；有接上而且在轉的時候，兩側照倍率冒藍色火花
+  // 加速模塊：[2x] [16x] [.5x]；有接上而且在轉的時候，兩側照倍率冒藍色火花
   const mulText = m => (m === 0.5 ? '.5' : String(m)) + 'x';
   function boostHost(p) {
     const s = st();
     if (p.lift) { const e = sim.byId(s, p.lift); return e ? { kind: 'lift', e, on: true } : null; }
     if (p.gen) { const g = sim.byId(s, p.gen); return g ? { kind: 'gen', g, on: !g.off } : null; }
+    if (p.claw) { const c = sim.byId(s, p.claw); return c ? { kind: 'claw', c, on: !!c._st && c._st !== 'idle' } : null; }
     const m = sim.partAt(s, 'motor', p.x, p.y - 1);
     return m ? { kind: 'motor', m, on: !!m.dir && !!sim.partAt(s, 'axle', m.x, m.y - 1) } : null;
   }
@@ -432,7 +436,7 @@
       if (ph % 2 === 0) add(ph % 4 === 0 ? x0 - 1 : x0 + t.length, p.y, garbChar(ph * 7 + p.x, now), 'blue', 0.7);
     }
   }
-  // 生成器：11×3 的機器，左邊轉輪＋正在做的東西，右邊是放加速器的槽；出口跟派發點一樣可以轉
+  // 生成器：11×3 的機器，左邊轉輪＋正在做的東西，右邊是放加速模塊的槽；出口跟派發點一樣可以轉
   const GEN_W = 11, GEN_MS = 2400, GEN_CAP = 120;
   const genBoost = p => st().parts.find(q => q.type === 'boost' && q.gen === p.id);
   const genEvery = p => { const b = genBoost(p); return GEN_MS / (b ? b.mul : 1); };
@@ -479,7 +483,7 @@
   /* ---------- 火箭炮、按鈕、監測器、效果（煙花）：純粹好看，不會真的破壞任何東西 ---------- */
   const RK_W = 7, FX_W = 5, MON_W = 7, ASP = sim.ASPECT;
   S.rockets = []; S.blasts = []; S.pfx = []; S.shells = []; S.sigs = []; S.btnFx = {}; S.rkFx = {}; S.monFx = {}; S.fxFx = {}; S.aim = null; S.broken = {};
-  // 按鈕槽：火箭炮砲座正中間、效果底座正中間
+  // 按鈕槽：火箭炮砲座正中間、效果生成器底座正中間
   const btnSlot = h => (h.type === 'rocket' ? { x: h.x + 3, y: h.y } : h.type === 'fx' ? { x: h.x + 2, y: h.y + 1 } : null);
   const hostOf = b => { const h = b.host && sim.byId(st(), b.host); return h && btnSlot(h) ? h : null; };
   const btnIn = h => st().parts.find(q => q.type === 'button' && q.host === h.id);
@@ -508,7 +512,8 @@
   }
   function fxCells(p, now, add) {
     const q = S.fxFx[p.id] ? now - S.fxFx[p.id] : 9999, hot = q < 260 && !reduced;
-    add(p.x + 1, p.y, '/', 'orange', 0.9, true); add(p.x + 2, p.y, hot ? garbChar(p.x * 5, now) : '*', hot ? 'yellow' : 'orange', 1, true); add(p.x + 3, p.y, '\\', 'orange', 0.9, true);
+    if (p.mode === 'snd') { add(p.x + 1, p.y, '~', 'blue', 0.85, true); add(p.x + 2, p.y, hot ? garbChar(p.x * 5, now) : '♪', hot ? 'hi' : 'blue', 1, true); add(p.x + 3, p.y, '~', 'blue', 0.85, true); }
+    else { add(p.x + 1, p.y, '/', 'orange', 0.9, true); add(p.x + 2, p.y, hot ? garbChar(p.x * 5, now) : '*', hot ? 'yellow' : 'orange', 1, true); add(p.x + 3, p.y, '\\', 'orange', 0.9, true); }
     add(p.x, p.y + 1, '[', 'text', 0.85, true); add(p.x + 1, p.y + 1, '(', 'text', 0.8, true); add(p.x + 3, p.y + 1, ')', 'text', 0.8, true); add(p.x + 4, p.y + 1, ']', 'text', 0.85, true);
     if (!btnIn(p)) add(p.x + 2, p.y + 1, '.', 'rain', 0.6, true);
   }
@@ -532,7 +537,7 @@
   function pressButton(b) {
     S.btnFx[b.id] = performance.now(); fire('btn:press', { p: b });
     const h = hostOf(b);
-    if (!h) { say('按鈕要放在火箭炮或效果的中間才有作用（右鍵刪除）'); return; }
+    if (!h) { say('按鈕要放在火箭炮或效果生成器的中間才有作用（右鍵刪除）'); return; }
     if (h.type === 'rocket') fireRocket(h); else if (h.type === 'fx') triggerFx(h);
   }
   // 瞄準把手：位置模式是那個 X；方向模式是射線上的 @
@@ -724,8 +729,31 @@
   // 煙花：一次三發，往上衝、到最高點炸開成一圈星星，掉下來的時候變成亂碼消失
   const FW_TONES = ['yellow', 'red', 'blue', 'green', 'orange', 'hi'];
   const fwTone = () => FW_TONES[Math.floor(Math.random() * FW_TONES.length)];
+  // 效果生成器的音效：叮 咚 嗶 鈴 音階（每響一次往上走一個音），音高 低／中／高
+  const FX_SND = [['ding', '叮'], ['dong', '咚'], ['beep', '嗶'], ['bell', '鈴'], ['scale', '音階']];
+  const FX_PITCH = [[-12, '低'], [0, '中'], [12, '高']];
+  const SCALE = [0, 2, 4, 5, 7, 9, 11, 12];
+  S.notes = [];
+  function playTone(snd, shift, x, y, step) {
+    const now = performance.now();
+    const sh = (shift || 0) + (snd === 'scale' ? SCALE[(step || 0) % SCALE.length] : 0);
+    fire('fx:sound', { snd: snd === 'scale' ? 'ding' : snd, shift: sh });
+    S.notes.push({ x, y, t0: now, ch: snd === 'dong' ? 'o' : snd === 'beep' ? '!' : (step || 0) % 2 ? '♫' : '♪', tone: snd === 'scale' ? FW_TONES[(step || 0) % FW_TONES.length] : 'blue' });
+    if (S.notes.length > 40) S.notes.splice(0, S.notes.length - 40);
+  }
+  // 音符：一格一格往上飄，最後變亂碼消失
+  function drawNotes(now) {
+    for (const n of S.notes) {
+      const q = now - n.t0; if (q > 900) { n.dead = true; continue; }
+      if (reduced) { if (q < 500) put(Math.floor(n.x), Math.floor(n.y), n.ch, n.tone, 0.95, 1, false); continue; }
+      const up = Math.min(4, Math.floor(q / 150)), ch = q > 700 ? garbChar(Math.floor(n.x * 7 + n.t0), now) : n.ch;
+      put(Math.floor(n.x + (up % 2 ? 0.5 : 0)), Math.floor(n.y) - up, ch, n.tone, 0.95, 1, false);
+    }
+    S.notes = S.notes.filter(n => !n.dead);
+  }
   function triggerFx(p) {
     const now = performance.now(); S.fxFx[p.id] = now;
+    if (p.mode === 'snd') { p._step = (p._step || 0) + 1; playTone(p.snd || 'ding', p.pitch || 0, p.x + 2, p.y - 1, p._step - 1); return; }
     for (let i = 0; i < 3; i++) S.shells.push({ x: p.x + 2.5, y: p.y - 0.2, vx: (Math.random() - 0.5) * 6 + (i - 1) * 2.5, vy: -(19 + Math.random() * 6), t0: now + i * 260, tone: fwTone(), sm: 0, snd: false });
     if (S.shells.length > 30) S.shells.splice(0, S.shells.length - 30);
   }
@@ -766,8 +794,9 @@
     return st().parts.filter(q => q !== m && q.type === type && (r => r && r.x1 >= R.x0 - 1 && r.x0 <= R.x1 + 1 && r.y1 >= R.y0 - 1 && r.y0 <= R.y1 + 1)(partRect(q)));
   }
   // 收得到訊號的零件；每個零件收到之後 0.5 秒內不會再動（避免接成迴圈一直觸發）
-  const RX = ['fx', 'rocket', 'box', 'gen', 'motor', 'clock', 'portal', 'catapult', 'boost', 'lift'];
-  const RX_L = { fx: '放煙花', rocket: '發射', box: '放出一個', gen: '生成一個', motor: '開／停', clock: '開始倒數', portal: '開／關', catapult: '開／關', boost: '加速 2 秒', lift: '換方向' };
+  const RX = ['frame', 'beacon', 'pad', 'claw', 'fx', 'rocket', 'box', 'gen', 'motor', 'clock', 'portal', 'catapult', 'boost', 'lift'];
+  const rxLabel = q => (q.type === 'box' && q.rxm === 'flip' ? '開／關' : RX_L[q.type]);
+  const RX_L = { frame: '退出方塊', beacon: '退出電池', pad: '擋住／放行', claw: '跑一輪', fx: '放煙花／音效', rocket: '發射', box: '放出一個', gen: '生成一個', motor: '開／停', clock: '開始倒數', portal: '開／關', catapult: '開／關', boost: '加速 2 秒', lift: '換方向' };
   const receivers = m => RX.flatMap(t => neighborsOf(m, t));
   const entryOf = q => (q.type === 'portal' && q.color !== 'blue') || (q.type === 'catapult' && q.role === 'T') ? sim.byId(st(), q.pair) || q : q;
   const isOff = p => !!(p.off || ((p.type === 'portal' || p.type === 'catapult') && (sim.byId(st(), p.pair) || {}).off));
@@ -776,20 +805,24 @@
     S.rxAt[q.id] = now; S.rxFx[q.id] = now;
     if (q.type === 'fx') triggerFx(q);
     else if (q.type === 'rocket') fireRocket(q);
-    else if (q.type === 'box') boxRelease(q);
+    else if (q.type === 'box') { if (q.rxm === 'flip') { q.gate = boxOpen(q) ? 'shut' : 'open'; q._drain = false; say(`${pname(q)} ${q.gate === 'open' ? '打開' : '關上'}`); } else boxRelease(q); }
+    else if (q.type === 'pad') q.off = !q.off;
+    else if (q.type === 'beacon') { if (!beaconEject(q)) return false; }
+    else if (q.type === 'frame') { if (!frameEject(q)) return false; }
     else if (q.type === 'gen') genMake(q, now);
     else if (q.type === 'motor') { if (q.dir) { q._last = q.dir; setDir(q, 0); } else setDir(q, q._last || 1); }
     else if (q.type === 'clock') { if (q.link) return false; q.endAt = Date.now() + q.dur * 1000; q.state = 'run'; fire('clock:start', { p: q }); }
     else if (q.type === 'portal' || q.type === 'catapult') { const e = entryOf(q); e.off = !e.off; say(`${pname(e)} ${e.off ? '關閉' : '打開'}`); }
     else if (q.type === 'boost') q._burst = now + 2000;
     else if (q.type === 'lift') q.dir = q.dir === 'down' ? 'up' : 'down';
+    else if (q.type === 'claw') { if (q.mode === 'off' || !clawStart(q)) return false; }
     store.dirty(); return true;
   }
   function monSignal(m, only) {
     const now = performance.now(); S.monFx[m.id] = now; S.monN[m.id] = (S.monN[m.id] || 0) + 1; fire('mon:signal', { p: m });
     for (const t of progOf(m)) S.txFx[t.id] = now;
     for (const q of receivers(m)) {
-      if (only && q.type !== only) continue;
+      if (only && !(only === 'fx' ? q.type === 'fx' && q.mode !== 'snd' : only === 'fxsnd' ? q.type === 'fx' && q.mode === 'snd' : only === 'fxall' ? q.type === 'fx' : q.type === only)) continue;
       const r = partRect(q); if (receive(q, m, now)) S.sigs.push({ x0: m.x + 3, y0: m.y + 1, x1: Math.round((r.x0 + r.x1) / 2), y1: r.y0, t0: now });
     }
   }
@@ -801,6 +834,11 @@
     filt: [['hit', '符合的出去'], ['all', '每個出去']],
     outlet: [['out', '派出時']],
     stand: [['in', '插上電池時']],
+    claw: [['grab', '夾起時'], ['drop', '放下時']],
+    pad: [['in', '東西停上來時']],
+    beacon: [['empty', '沒電時'], ['in', '裝上電池時'], ['out', '電池拿走時']],
+    comb: [['in', '插上電池時'], ['make', '合成方塊時']],
+    frame: [['in', '放進方塊時'], ['empty', '脈波結束時']],
   };
   const whenLabel = (c, w) => ((WHEN[c && c.type] || []).find(x => x[0] === w) || [0, ''])[1];
   const whenOf = (m, c) => (c && WHEN[c.type] && WHEN[c.type].some(w => w[0] === m.when) ? m.when : c && WHEN[c.type] ? WHEN[c.type][0][0] : 'full');
@@ -815,6 +853,16 @@
   WS.on('filt:pass', d => { if (d && d.p) monEvent(d.p, d.ok ? ['hit', 'all'] : ['all']); });
   WS.on('item:dispatch', d => { if (d && d.outlet) monEvent(d.outlet, ['out']); });
   WS.on('stand:in', d => { if (d && d.p) monEvent(d.p, ['in']); });
+  WS.on('comb:in', d => { if (d && d.p) monEvent(d.p, ['in']); });
+  WS.on('comb:make', d => { if (d && d.p) monEvent(d.p, ['make']); });
+  WS.on('frame:in', d => { if (d && d.p) monEvent(d.p, ['in']); });
+  WS.on('frame:empty', d => { if (d && d.p) monEvent(d.p, ['empty']); });
+  WS.on('beacon:empty', d => { if (d && d.p) monEvent(d.p, ['empty']); });
+  WS.on('beacon:in', d => { if (d && d.p) monEvent(d.p, ['in']); });
+  WS.on('beacon:out', d => { if (d && d.p) monEvent(d.p, ['out']); });
+  WS.on('pad:in', d => { if (d && d.p) monEvent(d.p, ['in']); });
+  WS.on('claw:grab', d => { if (d && d.p) monEvent(d.p, ['grab']); });
+  WS.on('claw:drop', d => { if (d && d.p) monEvent(d.p, ['drop']); });
   // 貼著監測器的文字可以顯示它看著的東西：{石頭} {電池} {子任務} {名單} ...
   function monVars(m) {
     const s = st(), V = { 訊號: S.monN[m.id] || 0 };
@@ -837,8 +885,8 @@
   /* ---------- 東西是什麼：篩選器、程式文字共用 ---------- */
   const isFake = it => it.kind === 'battery' && !!(store.task(it.task) || {}).fake;
   const itemKind = it => (it.kind === 'rock' && it.fe ? 'fe' : isFake(it) ? 'fbat' : it.kind);
-  const FILT_K = [['any', '任何'], ['battery', '電池'], ['sub', '子任務'], ['rock', '石頭'], ['fe', '假能量塊'], ['fbat', '假電池'], ['rust', '生鏽'], ['full', '充滿'], ['ach', '已完成']];
-  const FILT_G = { any: '*', battery: '#', sub: '@', rock: 'o', fe: '+', fbat: 'b', rust: '%', full: '=', ach: 'v' };
+  const FILT_K = [['any', '任何'], ['battery', '電池'], ['sub', '子任務'], ['rock', '石頭'], ['fe', '假能量塊'], ['fbat', '假電池'], ['rust', '生鏽'], ['full', '充滿'], ['ach', '已完成'], ['cube', '脈波方塊']];
+  const FILT_G = { any: '*', battery: '#', sub: '@', rock: 'o', fe: '+', fbat: 'b', rust: '%', full: '=', ach: 'v', cube: '&' };
   function kindMatch(it, k) {
     const ik = itemKind(it), t = it.task && store.task(it.task);
     if (k === 'any') return true;
@@ -876,13 +924,13 @@
     if (gone.length) { store.state.tasks = T.filter(t => !gone.includes(t)); store.dirty(); }
   }
 
-  /* ---------- 篩選器：裝在暫存箱下面，東西照「符不符合」從不同的出口出去（也可以不輸出、留在箱子裡） ---------- */
+  /* ---------- 篩選器：裝在箱子下面，東西照「符不符合」從不同的出口出去（也可以不輸出、留在箱子裡） ---------- */
   const FILT_W = 5, FILT_OUT = { left: '左', down: '下', right: '右', none: '不輸出' };
   const boxFilter = b => st().parts.find(f => f.type === 'filt' && f.box === b.id);
   const filtSlot = b => ({ x: b.x - 2, y: b.y + 1 });
   function filtCells(p, now, add) {
-    const b = p.box && sim.byId(st(), p.box), q = S.filtFx[p.id] ? now - S.filtFx[p.id] : 9999, hot = q < 300;
-    const yes = p.yes || 'left', no = p.no || 'right', tone = d => (yes === d ? 'green' : no === d ? 'red' : null);
+    const b = (p.box && sim.byId(st(), p.box)) || (p.claw && sim.byId(st(), p.claw)), q = S.filtFx[p.id] ? now - S.filtFx[p.id] : 9999, hot = q < 300;
+    const yes = p.yes || 'left', no = p.no || 'right', tone = d => (p.claw ? null : yes === d ? 'green' : no === d ? 'red' : null);
     add(p.x, p.y, '[', b ? 'text' : 'yellow', 0.85, true); add(p.x + 1, p.y, '=', 'text', 0.7, true);
     add(p.x + 2, p.y, hot && !reduced ? garbChar(p.x * 7, now) : FILT_G[p.kind || 'battery'], hot ? (S.filtHit === p.id ? 'green' : 'red') : 'gold', 1, true);
     add(p.x + 3, p.y, '=', 'text', 0.7, true); add(p.x + 4, p.y, ']', b ? 'text' : 'yellow', 0.85, true);
@@ -896,10 +944,509 @@
       if (b.type !== 'box' || sim.boxOutlet(s, b) || s.parts.some(q => q.type === 'filt' && q !== f && q.box === b.id)) continue;   // 疊在派發點上的箱子：那個位置是派發點
       const P = filtSlot(b), d = Math.hypot(f.x - P.x, (f.y - P.y) * 1.5); if (d < bd) { bd = d; best = { ...P, box: b.id }; }
     }
-    delete f.box; if (best) { f.x = best.x; f.y = best.y; f.box = best.box; }
+    for (const c of s.parts) {
+      if (c.type !== 'claw' || !c.rail || s.parts.some(q => q.type === 'filt' && q !== f && q.claw === c.id)) continue;
+      const P = { x: clawX(c) - 1, y: c.y - 1 }, d = Math.hypot(f.x - P.x, (f.y - P.y) * 1.5); if (d < bd) { bd = d; best = { ...P, claw: c.id }; }
+    }
+    delete f.box; delete f.claw; if (best) { f.x = best.x; f.y = best.y; if (best.box) f.box = best.box; else f.claw = best.claw; }
   }
   // 篩選器決定這個東西往哪邊出去；null 就是留在箱子裡
   function filtRoute(f, it) { const ok = kindMatch(it, f.kind || 'battery'), d = ok ? f.yes || 'left' : f.no || 'right'; return d === 'none' ? null : { d, ok }; }
+
+  /* ---------- 成就燈塔：電池碰到就自己裝進去，燈塔亮起來，電池的「燈塔電量」慢慢用完 ----------
+     燈塔電量（it.pow，0～1）跟任務進度無關；放在展示架上會慢慢充回來 */
+  const BC_W = 9, BC_H = 14, BC_BARS = 8, BC_DUR = [30, 60, 300, 1800], STAND_RECHARGE = 20;
+  const powOf = it => (it.pow == null ? 1 : it.pow);
+  const beaconItem = p => st().items.find(i => i.beacon === p.id) || null;
+  const durText = sec => (sec < 60 ? `${Math.ceil(sec)} 秒` : sec < 3600 ? `${Math.floor(sec / 60)} 分${Math.round(sec % 60) ? ' ' + Math.round(sec % 60) + ' 秒' : ''}` : `${(sec / 3600).toFixed(1)} 小時`);
+  function beaconCells(p, now, add) {
+    const it = beaconItem(p), pw = it ? powOf(it) : 0, lit = !!it && pw > 0, x = p.x, y = p.y;
+    const wall = lit ? 'gold' : 'text', wk = lit ? 0.7 : 0.6;
+    // 光：燈亮著的時候，上面三道光、左右兩道光會閃
+    if (lit) {
+      const ph = reduced ? 0 : Math.floor(now / 160);
+      const ray = (rx, ry, ch, i) => { if (reduced || hash01(ph * 3.1 + i * 7.7) > 0.22) add(rx, ry, ch, 'gold', 0.55 + 0.4 * pw, false); };
+      ray(x + 1, y, '\\', 1); ray(x + 4, y, '|', 2); ray(x + 7, y, '/', 3);
+      ray(x, y + 1, '-', 4); ray(x + 1, y + 1, '-', 5); ray(x + 7, y + 1, '-', 6); ray(x + 8, y + 1, '-', 7);
+    }
+    add(x + 3, y + 1, '(', wall, wk, true); add(x + 4, y + 1, lit ? '@' : 'o', lit ? 'gold' : 'rain', lit ? 1 : 0.5, true); add(x + 5, y + 1, ')', wall, wk, true);
+    add(x + 2, y + 2, '_', wall, wk, true); add(x + 3, y + 2, '/', wall, wk, true); add(x + 4, y + 2, '^', wall, wk, true); add(x + 5, y + 2, '\\', wall, wk, true); add(x + 6, y + 2, '_', wall, wk, true);
+    for (let r = 3; r <= BC_H - 2; r++) { add(x + 2, y + r, '|', wall, wk, true); add(x + 6, y + r, '|', wall, wk, true); }
+    // 玻璃艙：裡面就是原本的電池（畫在物件那一層），這裡只畫名字
+    if (it) { const t = store.task(it.task); if ((S.hover === p.id || isSelId(p.id)) && t) { const lb = short(t.title, 14); for (let j = 0; j < lb.length; j++) add(x + 4.5 - lb.length / 2 + j, y + BC_H, lb[j], 'gold', 0.8); } }
+    else for (let r = 4; r <= BC_H - 3; r++) if (r % 3 === 1) add(x + 4, y + r, '.', 'rain', 0.3);
+    add(x + 2, y + BC_H - 2, '|', wall, wk, true); for (let i = 3; i <= 5; i++) add(x + i, y + BC_H - 2, '_', wall, wk, true); add(x + 6, y + BC_H - 2, '|', wall, wk, true);
+    add(x + 1, y + BC_H - 1, '/', 'text', 0.8, true); for (let i = 2; i <= 6; i++) add(x + i, y + BC_H - 1, '_', 'text', 0.8, true); add(x + 7, y + BC_H - 1, '\\', 'text', 0.8, true);
+  }
+  function beaconInstall(p, it, now) {
+    delete it.stand; delete it.box; delete it.bt; delete it.fly; delete it._nb;
+    it.beacon = p.id; it.belt = null; it.s = null; it.vx = it.vy = 0; it.x = p.x + 4.5; it.y = p.y + BC_H - 2.6;
+    ripple(p.x + 4.5, p.y + 1, 'full'); fire('beacon:in', { p, it }); store.dirty();
+  }
+  function beaconEject(p) {
+    const it = beaconItem(p); if (!it) return false;
+    const R = p.out === 'left' ? -1 : 1; delete it.beacon;
+    it.x = p.x + 4.5 + R * 5; it.y = p.y + BC_H - 2.6; it.vx = R * 5; it.vy = -6; it._nb = p.id;
+    fire('beacon:out', { p, it }); store.dirty(); return true;
+  }
+  function tickBeacons(now) {
+    const s = st(), dt = Math.min(0.25, (now - (S.bcT || now)) / 1000); S.bcT = now;
+    for (const it of s.items) {
+      if (it.beacon) { const p = sim.byId(s, it.beacon); if (!p || p.type !== 'beacon') { delete it.beacon; it.vy = 0; continue; } it.x = p.x + 4.5; it.y = p.y + BC_H - 2.6; it.vx = it.vy = 0; it.belt = null; }
+      else if (it.stand && it.pow != null) { it.pow = Math.min(1, it.pow + dt / STAND_RECHARGE); if (it.pow >= 1) delete it.pow; }
+    }
+    for (const p of s.parts) if (p.type === 'beacon') {
+      const cur = beaconItem(p);
+      if (cur && powOf(cur) > 0) { const was = powOf(cur); cur.pow = Math.max(0, was - dt / (p.dur || 60)); if (cur.pow <= 0 && was > 0) { fire('beacon:empty', { p, it: cur }); say(`${pname(p)} 沒電了`, 'warn'); store.dirty(); } }
+      // 電池碰到燈塔：空的就裝上；裡面那顆沒電了就換掉（舊的彈出去）
+      for (const it of s.items) {
+        if (it.kind !== 'battery' || it.beacon || it.box || it.claw || it.stand || it.lift || it._held || it.wait > 0) continue;
+        const B = sim.body(it, null), hit = B.x1 >= p.x + 1.5 && B.x0 <= p.x + 7.5 && B.y1 >= p.y && B.y0 <= p.y + BC_H - 1;
+        if (it._nb === p.id) { if (!hit) delete it._nb; continue; }
+        if (!hit || powOf(it) <= 0) continue;
+        const old = beaconItem(p);
+        if (old && powOf(old) > 0) continue;
+        if (old) beaconEject(p);
+        beaconInstall(p, it, now); break;
+      }
+    }
+  }
+
+  /* ---------- 成就統計：脈波框架觸發次數、方塊帶進來的任務時間、框架運行時間、合成的方塊數；各自可以重置 ---------- */
+  const STAT_K = [['pulses', '脈波框架觸發次數', v => `${v} 次`], ['taskMs', '脈波方塊帶進來的任務時間', v => durLong(v)], ['runMs', '脈波框架運行時間', v => durLong(v)], ['cubes', '合成的脈波方塊', v => `${v} 個`]];
+  function stats() { const s = store.state; if (!s.stats) s.stats = { pulses: 0, taskMs: 0, runMs: 0, cubes: 0, since: {} }; if (!s.stats.since) s.stats.since = {}; return s.stats; }
+  function durLong(ms) { const m = Math.floor(ms / 60000), h = Math.floor(m / 60); return h ? `${h} 小時 ${m % 60} 分` : m ? `${m} 分 ${Math.floor(ms / 1000) % 60} 秒` : `${Math.floor(ms / 1000)} 秒`; }
+  const taskMs = t => (t ? (t.spent || 0) + t.subs.reduce((a, sb) => a + (sb.spent || 0), 0) : 0);
+  function renderStats(ul) {
+    const ss = stats();
+    for (const [k, label, f] of STAT_K) {
+      const li = mk('li', 'task stat', null, { stat: k }), row = mk('div', 'srow');
+      const ask = S.statAsk === k && performance.now() - S.statAskT < 3000;
+      row.append(mk('span', 'sl', label), mk('span', 'sv', f(ss[k] || 0)), mk('button', 'sr' + (ask ? ' ask' : ''), ask ? '確定重置？' : '重置', { act: 'sreset', k }));
+      li.append(row); li.append(mk('div', 'ss', ss.since[k] ? `從 ${ss.since[k].slice(0, 10)} 起` : '從頭開始'));
+      ul.append(li);
+    }
+  }
+  // 畫文字（中文佔兩格），cx 是中心
+  function addText(add, cx, y, text, tone, k) { const cs = cells(text), w = cs.reduce((a, q) => a + q.w, 0); let x = Math.round(cx - w / 2); for (const q of cs) { add(x, y, q.ch, tone, k, false, q.w); x += q.w; } }
+
+  /* ---------- 脈波方塊：7×4 的大方塊，帶著 5 個任務的時間 ---------- */
+  function drawCube(cx, cy, it, now, o = {}) {
+    const pw = powOf(it), live = pw > 0, x0 = cx - 3.5, y0 = cy - 2, b = o.born ? Math.min(1, (now - o.born) / 600) : 1;
+    const TONES = ['gold', 'blue', 'green'], ek = live ? 0.65 + 0.3 * Math.sin(now / 380) : 0.45;
+    const edge = o.sel ? 'hi' : live ? 'gold' : 'text';
+    const E = ['.-----.', '|     |', '|     |', "'-----'"];
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 7; i++) {
+      const ch = E[j][i], inner = ch === ' ';
+      if (b < 1 && !reduced && hash01(i * 3.1 + j * 7.3) > b) { put(x0 + i, y0 + j, garbChar(i * 5 + j, now), 'hi', 0.8); continue; }
+      if (!inner) { put(x0 + i, y0 + j, ch, edge, ek); continue; }
+      if (!live) { put(x0 + i, y0 + j, ':', 'rain', 0.4); continue; }
+      const w = reduced ? 0.5 : (Math.sin(i * 0.9 + j * 1.7 - now / 210) + 1) / 2, fill = (i - 1) / 5 < pw + 0.01;
+      put(x0 + i, y0 + j, !fill ? '.' : w > 0.75 ? '@' : w > 0.45 ? '#' : w > 0.2 ? '=' : '-', !fill ? 'rain' : reduced ? 'gold' : TONES[((i + j + Math.floor(now / 260)) % 3 + 3) % 3], fill ? 0.95 : 0.35);
+    }
+  }
+
+  /* ---------- 電池組合器：已完成的電池碰到就插進 5 個槽，湊滿 5 個合成脈波方塊 ---------- */
+  const CB_W = 23, CB_H = 10, CB_N = 5, FUSE_MS = 2600;
+  const combSlotX = (p, k) => p.x + 3 + k * 4;
+  const combItems = p => { const a = []; for (const it of st().items) if (it.comb === p.id) a[it.ci] = it; return a; };
+  const combCount = p => st().items.filter(i => i.comb === p.id).length;
+  function combCells(p, now, add) {
+    const n = combCount(p), x = p.x, y = p.y, fu = p._fuse ? Math.min(1, (now - p._fuse) / FUSE_MS) : -1;
+    const glow = fu >= 0 || n >= 2 ? 'gold' : 'text', gk = fu >= 0 ? 0.95 : 0.55 + n * 0.08;
+    let i = 0;
+    const jit = j => !reduced && ((fu >= 0 && fu < 0.92 && hash01(j * 3.7 + Math.floor(now / 60)) < 0.12 + fu * 0.45) || (n === 4 && fu < 0 && hash01(j * 5.1 + Math.floor(now / 90)) < 0.07));
+    const edge = (ex, ey, ch) => { const g = jit(i++); add(ex, ey, g ? garbChar(i * 7 + x, now) : ch, g ? 'hi' : glow, gk, true); };
+    edge(x, y, '/'); for (let c = 1; c < CB_W - 1; c++) edge(x + c, y, '='); edge(x + CB_W - 1, y, '\\');
+    for (let r = 1; r < CB_H - 1; r++) { edge(x, y + r, '|'); edge(x + CB_W - 1, y + r, '|'); }
+    edge(x, y + CB_H - 1, '\\'); for (let c = 1; c < CB_W - 1; c++) edge(x + c, y + CB_H - 1, '='); edge(x + CB_W - 1, y + CB_H - 1, '/');
+    for (let k = 1; k < CB_N; k++) for (let r = 2; r < CB_H - 2; r += 2) add(x + 1 + k * 4, y + r, ':', 'rain', 0.3);
+    const its = combItems(p), ks = [0, 1, 2, 3, 4].filter(k => its[k]);
+    // 有電池的槽之間，底座有能量流過
+    if (ks.length >= 2 && fu < 0) { const a = combSlotX(p, ks[0]), b = combSlotX(p, ks[ks.length - 1]); for (let c = a; c <= b; c++) { const w = (((c - now / 110) % 4) + 4) % 4; add(c, y + CB_H - 1, w < 1 ? '~' : '=', 'blue', w < 1 ? 0.95 : 0.5, true); } }
+    for (let k = 0; k < CB_N; k++) add(combSlotX(p, k), y + CB_H - 1, its[k] ? 'O' : 'o', its[k] ? 'gold' : 'rain', its[k] ? 1 : 0.45, true);
+    if (fu < 0) for (let k = 0; k < CB_N; k++) if (!its[k]) add(combSlotX(p, k), y + 5, '.', 'rain', 0.3);
+    // 上面的數量：3 個以上開始冒火花，4 個會閃
+    const lab = fu >= 0 ? (reduced || Math.floor(now / 120) % 2 ? '>>>  <<<' : ' >>  << ') : `[ ${n}/${CB_N} ]`;
+    addText(add, x + CB_W / 2, y, lab, fu >= 0 || n === 4 ? 'hi' : 'gold', n === 4 && fu < 0 && !reduced ? 0.6 + 0.4 * Math.sin(now / 150) : 0.95);
+    if (n >= 3 && fu < 0 && !reduced) for (const k of ks) { const ph = Math.floor(now / 140) + k * 5; if (hash01(ph * 1.7) < 0.3 + (n - 3) * 0.25) add(combSlotX(p, k) + (hash01(ph) < 0.5 ? -1 : 1), y - 1, garbChar(ph, now), 'gold', 0.6); }
+    // 合成：能量往中間收、電池滑到中間、中間長出方塊、最後一圈閃光
+    if (fu >= 0 && !reduced) {
+      const cx = x + 11;
+      if (fu < 0.45) for (const k of ks) { const sxk = combSlotX(p, k), d = cx - sxk, m = Math.abs(d); for (let q = 1; q < m; q++) { const xx = sxk + Math.sign(d) * q, w = (q / m + fu * 4) % 1; if (w < 0.35) add(xx, y + 4, d > 0 ? '>' : '<', 'blue', 0.9); } }
+      if (fu >= 0.55) {
+        const g = Math.min(1, (fu - 0.55) / 0.35), hw = Math.round(1 + g * 2.5), hh = Math.round(g * 1.6);
+        for (let c = -hw; c <= hw; c++) for (const r of [-hh - 1, hh]) add(cx + c, y + 5 + r, hash01(c * 3 + r + Math.floor(now / 50)) < 1 - g ? garbChar(c + r * 9, now) : r < 0 ? '-' : '-', 'hi', 0.95);
+        for (let r = -hh; r < hh; r++) for (const c of [-hw, hw]) add(cx + c, y + 5 + r, '|', 'hi', 0.95);
+      }
+      if (fu > 0.86) { const r = (fu - 0.86) / 0.14 * 8; for (let a = 0; a < 16; a++) { const an = a / 16 * Math.PI * 2; add(Math.round(cx + Math.cos(an) * r * 2), Math.round(y + 5 + Math.sin(an) * r), '*', 'gold', 1 - (fu - 0.86) / 0.14); } }
+    }
+    const out = p.out || 'down', ot = n ? 'hi' : 'text';
+    if (out === 'left') add(x - 1, y + CB_H - 1, '<', ot, 0.8, true); else if (out === 'right') add(x + CB_W, y + CB_H - 1, '>', ot, 0.8, true); else add(x + 11, y + CB_H, 'v', ot, 0.8, true);
+  }
+  // 槽裡的電池跟合成時滑到中間的電池（畫在物件那一層）
+  function drawCombs(now) {
+    for (const p of st().parts) if (p.type === 'comb') {
+      const fu = p._fuse ? Math.min(1, (now - p._fuse) / FUSE_MS) : -1;
+      combItems(p).forEach((it, k) => {
+        if (!it) return;
+        let x = combSlotX(p, k) + 0.5, kk = 1;
+        if (fu >= 0.3) { const g = Math.min(1, (fu - 0.3) / 0.3), e = g * g * (3 - 2 * g); x += (p.x + 11.5 - x) * e; kk = Math.max(0, 1 - Math.max(0, fu - 0.5) / 0.12); }
+        if (kk <= 0) return;
+        drawBattery(sx(x), sy(p.y + CB_H - 1.6), 0, -1, store.task(it.task), now, { seed: hashStr(it.id), k: kk, sel: isSelId(it.id) });
+      });
+    }
+  }
+  function tickCombs(now) {
+    const s = st();
+    for (const p of s.parts) if (p.type === 'comb') {
+      for (const it of s.items) if (it.comb === p.id) { it.x = combSlotX(p, it.ci) + 0.5; it.y = p.y + CB_H - 1.6; it.vx = it.vy = 0; it.belt = null; it.s = null; }
+      if (p._fuse) { if (now - p._fuse >= FUSE_MS) combFinish(p, now); continue; }
+      const its = combItems(p);
+      if (its.filter(Boolean).length >= CB_N) { p._fuse = reduced ? now - FUSE_MS + 300 : now; fire('comb:fuse', { p }); continue; }
+      for (const it of s.items) {
+        if (it.kind !== 'battery' || it.comb || it.beacon || it.box || it.claw || it.stand || it.lift || it._held || it.wait > 0) continue;
+        const t = store.task(it.task); if (!t || !t.achievedAt || t.fake || t.fusedAt) continue;
+        const B = sim.body(it, null); if (!(B.x1 >= p.x && B.x0 <= p.x + CB_W - 1 && B.y1 >= p.y - 0.5 && B.y0 <= p.y + CB_H - 1)) continue;
+        const k = [0, 1, 2, 3, 4].find(q => !its[q]); if (k == null) break;
+        delete it.fly; delete it.stand; it.comb = p.id; it.ci = k; its[k] = it;
+        fire('comb:in', { p, it }); store.dirty();
+      }
+    }
+  }
+  function combFinish(p, now) {
+    const its = combItems(p).filter(Boolean); p._fuse = null;
+    if (its.length < CB_N) return;
+    let ms = 0; const titles = [];
+    for (const it of its) { const t = store.task(it.task); ms += taskMs(t); if (t) { titles.push(t.title); t.fusedAt = new Date().toISOString(); } removeItem(it, false); }
+    const out = p.out || 'down', cx = p.x + CB_W / 2;
+    const cube = { id: store.itemId(), kind: 'cube', task: null, sub: null, x: out === 'left' ? p.x - 4.5 : out === 'right' ? p.x + CB_W + 4.5 : cx, y: out === 'down' ? p.y + CB_H + 4 : p.y + CB_H - 1, vx: out === 'left' ? -5 : out === 'right' ? 5 : 0, vy: 0, belt: null, s: null, ejected: null, cube: { ms, n: titles.length, titles } };
+    st().items.push(cube); S.born[cube.id] = now;
+    stats().cubes++;
+    ripple(cx, p.y + 5, 'full'); fire('comb:make', { p, it: cube }); say(`合成脈波方塊：${titles.length} 個任務 · ${durLong(ms)}`, 'ok'); store.dirty();
+  }
+  function combEject(p) {
+    const its = combItems(p).filter(Boolean); if (!its.length || p._fuse) return false;
+    its.forEach((it, j) => { delete it.comb; delete it.ci; it.y = p.y - 1; it.vy = -7; it.vx = (j - (its.length - 1) / 2) * 2.5; });
+    store.dirty(); return true;
+  }
+
+  /* ---------- 脈波框架：放進脈波方塊，能量用完之前一直發出脈波 ---------- */
+  const FR_W = 17, FR_H = 9, FR_RATE = [[60, '1 小時 → 1 分'], [6, '1 小時 → 10 分'], [1, '跟任務一樣長']];
+  const frameCube = p => st().items.find(i => i.frame === p.id) || null;
+  const cubeDur = (it, p) => Math.max(30, (it.cube ? it.cube.ms : 0) / 1000 / (p.rate || 60));
+  function frameCells(p, now, add) {
+    const it = frameCube(p), pw = it ? powOf(it) : 0, run = !!it && pw > 0, x = p.x, y = p.y;
+    const per = [];
+    for (let c = 0; c < FR_W; c++) per.push([x + c, y]);
+    for (let r = 1; r < FR_H; r++) per.push([x + FR_W - 1, y + r]);
+    for (let c = FR_W - 2; c >= 0; c--) per.push([x + c, y + FR_H - 1]);
+    for (let r = FR_H - 2; r >= 1; r--) per.push([x, y + r]);
+    const TONES = ['gold', 'blue', 'green'];
+    per.forEach(([cx, cy], i) => {
+      const corner = (cx === x || cx === x + FR_W - 1) && (cy === y || cy === y + FR_H - 1), ch = corner ? '#' : cy === y || cy === y + FR_H - 1 ? '=' : '|';
+      if (!run) { add(cx, cy, ch, it ? 'rain' : 'text', it ? 0.5 : 0.7, true); return; }
+      const tone = reduced ? 'gold' : TONES[((Math.floor((i - now / 60) / 5) % 3) + 3) % 3], g = !reduced && hash01(i * 2.3 + Math.floor(now / 80)) < 0.05;
+      add(cx, cy, g ? garbChar(i + x, now) : ch, g ? 'hi' : tone, 0.95, true);
+    });
+    for (const [cx, cy] of [[x + 2, y + 1], [x + FR_W - 3, y + 1], [x + 2, y + FR_H - 2], [x + FR_W - 3, y + FR_H - 2]]) add(cx, cy, '+', run ? 'gold' : 'rain', run ? 0.75 : 0.35, true);
+    if (!it) addText(add, x + FR_W / 2, y + 4, '[      ]', 'rain', 0.35);
+    if (run && !reduced) {
+      // 往外擴散的三圈脈波
+      for (let j = 0; j < 3; j++) {
+        const ph = ((now / 1000) * 0.8 + j / 3) % 1, r = 1 + ph * 9, k = 0.6 * (1 - ph), ch = ph < 0.4 ? '*' : '·';
+        const x0 = Math.round(x - r * 2), x1 = Math.round(x + FR_W - 1 + r * 2), y0 = Math.round(y - r), y1 = Math.round(y + FR_H - 1 + r);
+        for (let c = x0; c <= x1; c += 2) { add(c, y0, ch, TONES[j], k); add(c, y1, ch, TONES[j], k); }
+        for (let rr = y0 + 1; rr < y1; rr++) { add(x0, rr, '·', TONES[j], k); add(x1, rr, '·', TONES[j], k); }
+      }
+      // 上下的光柱、框裡的火花
+      for (let r = 1; r <= 5; r++) { if (hash01(r * 3.3 + Math.floor(now / 100)) < 0.8) add(x + 8, y - r, '|', 'hi', 0.9 - r * 0.15); if (hash01(r * 7.1 + Math.floor(now / 100)) < 0.8) add(x + 8, y + FR_H - 1 + r, '|', 'hi', 0.9 - r * 0.15); }
+      for (let q = 0; q < 7; q++) {
+        const ph = Math.floor(now / 120), cx = x + 1 + Math.floor(hash01(q * 9.7 + ph) * (FR_W - 2)), cy = y + 1 + Math.floor(hash01(q * 4.1 + ph * 1.3) * (FR_H - 2));
+        if (cx >= x + 4 && cx <= x + 12 && cy >= y + 2 && cy <= y + 6) continue;
+        add(cx, cy, garbChar(q * 13 + ph, now), 'blue', 0.75);
+      }
+    }
+    if (it) addText(add, x + FR_W / 2, y + FR_H + (run && !reduced ? 5 : 0), run ? `脈波 ${fmt(pw * cubeDur(it, p) * 1000)}` : '能量用完', run ? 'gold' : 'text', run ? 0.9 : 0.5);
+  }
+  function frameInstall(p, it, now) {
+    delete it.box; delete it.bt; delete it.fly; delete it._nf;
+    it.frame = p.id; it.belt = null; it.s = null; it.vx = it.vy = 0; it.x = p.x + FR_W / 2; it.y = p.y + 6.5;
+    const ss = stats(); ss.pulses++;
+    if (it.cube && !it.cube.used) { it.cube.used = true; ss.taskMs += it.cube.ms || 0; }
+    ripple(p.x + FR_W / 2, p.y + 4, 'full'); fire('frame:in', { p, it }); say(`${pname(p)}：脈波開始（${durText(powOf(it) * cubeDur(it, p))}）`, 'ok'); store.dirty();
+  }
+  function frameEject(p) {
+    const it = frameCube(p); if (!it) return false;
+    const R = p.out === 'left' ? -1 : 1; delete it.frame;
+    it.x = p.x + FR_W / 2 + R * 13; it.y = p.y + FR_H - 1; it.vx = R * 5; it.vy = -6; it._nf = p.id;
+    fire('frame:out', { p, it }); store.dirty(); return true;
+  }
+  function tickFrames(now) {
+    const s = st(), dt = Math.min(0.25, (now - (S.frT || now)) / 1000); S.frT = now;
+    for (const it of s.items) if (it.frame) { const p = sim.byId(s, it.frame); if (!p || p.type !== 'frame') { delete it.frame; it.vy = 0; continue; } it.x = p.x + FR_W / 2; it.y = p.y + 6.5; it.vx = it.vy = 0; it.belt = null; it.s = null; }
+    for (const p of s.parts) if (p.type === 'frame') {
+      const cur = frameCube(p);
+      if (cur && powOf(cur) > 0) {
+        const was = powOf(cur), ss = stats(), before = Math.floor(ss.runMs / 1000);
+        cur.pow = Math.max(0, was - dt / cubeDur(cur, p)); ss.runMs += dt * 1000;
+        if (Math.floor(ss.runMs / 1000) !== before) store.dirty();
+        if (cur.pow <= 0) { fire('frame:empty', { p, it: cur }); say(`${pname(p)}：脈波結束`, 'warn'); store.dirty(); }
+      }
+      for (const it of s.items) {
+        if (it.kind !== 'cube' || it.frame || it.box || it.claw || it.lift || it._held || it.wait > 0) continue;
+        const B = sim.body(it, null), hit = B.x1 >= p.x && B.x0 <= p.x + FR_W - 1 && B.y1 >= p.y && B.y0 <= p.y + FR_H - 1;
+        if (it._nf === p.id) { if (!hit) delete it._nf; continue; }
+        if (!hit || powOf(it) <= 0) continue;
+        if (cur && powOf(cur) > 0) continue;
+        if (cur) frameEject(p);
+        frameInstall(p, it, now); break;
+      }
+    }
+  }
+
+  /* ---------- 夾取平臺：貼在輸送帶上，東西走到中間就停住等夾子夾走，後面的排隊 ---------- */
+  const PAD_W = 7;
+  function padGeo(p) {
+    const s = st(), b = p.belt && sim.byId(s, p.belt), G = b && sim.geo(s, b, null); if (!G || Math.abs(G.x1 - G.x0) < 0.3) return null;
+    const cx = p.x + PAD_W / 2; if (cx < Math.min(G.x0, G.x1) || cx > Math.max(G.x0, G.x1)) return null;
+    const y = Math.round(sim.yAt(G, cx) - 0.5) + 1; if (!Number.isFinite(y)) return null;
+    return { G, y, cs: (cx - G.x0) / (G.x1 - G.x0) * G.L };
+  }
+  const padItem = p => (p._it && st().items.find(i => i.id === p._it && i.belt === p.belt)) || null;
+  function padCells(p, now, add) {
+    const on = !!p.belt, it = on && padItem(p);
+    const tone = !on ? 'yellow' : p.off ? 'text' : it ? 'gold' : 'orange', k = p.off ? 0.45 : 0.9;
+    for (let i = 0; i < PAD_W; i++) add(p.x + i, p.y, i === 0 ? '[' : i === PAD_W - 1 ? ']' : p.off ? '-' : '=', tone, k, true);
+  }
+  function snapPad(p) {
+    const s = st(); let best = null, bd = 2.5;
+    for (const b of s.parts) if (b.type === 'belt') {
+      const P = padGeo({ ...p, belt: b.id }); if (!P) continue;
+      const d = Math.abs(P.y - p.y); if (d < bd) { bd = d; best = { b, y: P.y }; }
+    }
+    if (best) { p.belt = best.b.id; p.y = best.y; } else delete p.belt;
+  }
+  function tickPads() {
+    for (const p of st().parts) if (p.type === 'pad') {
+      if (p.belt) { const P = padGeo(p); if (!P) { delete p.belt; p._it = null; store.dirty(); continue; } if (p.y !== P.y) p.y = P.y;
+        const it = p.off ? null : st().items.find(i => i.belt === p.belt && !i.claw && Math.abs(i.s - P.cs) < 0.05);
+        if (it && p._it !== it.id) fire('pad:in', { p, it });
+        p._it = it ? it.id : null;
+      } else p._it = null;
+    }
+  }
+
+  /* ---------- 平臺 <------->：兩端可以拉長；夾子的輪子夾在平臺上，自己沿著平臺跑 ---------- */
+  const RAIL_MIN = 5, RAIL_MAX = 160, CLAW_W = 3, CLAW_LMAX = 34;
+  const railOf = c => (c.rail && sim.byId(st(), c.rail)) || null;
+  const railRange = R => ({ lo: R.x + 1, hi: R.x + R.w - 1 - CLAW_W });
+  const clawX = c => Math.round(c._cx ?? c.x);
+  const clawL = c => Math.max(1, Math.round(c._L ?? 1));
+  const clawFilter = c => st().parts.find(f => f.type === 'filt' && f.claw === c.id);
+  function railCells(p, now, add) {
+    const skip = new Set();
+    for (const c of st().parts) if (c.type === 'claw' && c.rail === p.id) for (let i = 0; i < CLAW_W; i++) skip.add(clawX(c) + i);
+    const d = S.drag && S.drag.kind === 'railw' && S.drag.p === p ? S.drag.side : null, hv = !d && S.hover === p.id && S.mouse ? railEdge(p, S.mouse) : null, hot = d || hv;
+    for (let i = 0; i < p.w; i++) {
+      const x = p.x + i; if (skip.has(x)) continue;
+      const end = i === 0 || i === p.w - 1, lit = (hot === 'l' && i <= 1) || (hot === 'r' && i >= p.w - 2);
+      add(x, p.y, i === 0 ? '<' : i === p.w - 1 ? '>' : '-', lit ? 'gold' : 'text', lit ? 1 : end ? 0.9 : 0.7, true);
+    }
+  }
+  // 平臺好點一點：上下各多一列都算點到
+  const railHit = (p, c) => Math.abs(c.y - (p.y + 0.5)) < 1.1 && c.x >= p.x - 1 && c.x < p.x + p.w + 1;
+  // 兩端各兩格：不用先選取，直接拖就改長度
+  function railEdge(p, c) {
+    if (p.type !== 'rail' || !railHit(p, c)) return null;
+    const x = Math.floor(c.x); return x <= p.x + 1 ? 'l' : x >= p.x + p.w - 2 ? 'r' : null;
+  }
+  function clawCells(p, now, add) {
+    const R = railOf(p), x = clawX(p), y = R ? R.y : p.y, L = clawL(p), held = !!p._it, moving = p._st === 'go';
+    const wh = moving && !reduced ? (Math.floor((p._cx || 0) * 2) % 2 ? 'O' : 'o') : 'o';
+    add(x, y, wh, R ? 'text' : 'yellow', 0.9, true); add(x + 1, y, '=', 'text', 0.8, true); add(x + 2, y, wh, R ? 'text' : 'yellow', 0.9, true);
+    for (let r = 1; r < L + 1; r++) add(x + 1, y + r, '|', 'rain', 0.7, true);
+    const hy = y + 1 + L;
+    if (held) { add(x, hy, '>', 'orange', 1, true); add(x + 1, hy, '-', 'orange', 0.9, true); add(x + 2, hy, '<', 'orange', 1, true); }
+    else { add(x, hy, '/', 'orange', 0.95, true); add(x + 2, hy, '\\', 'orange', 0.95, true); }
+    // 選取中：平臺上方標出夾的位置、放的位置；兩個字可以直接拖
+    if (R && (isSelId(p.id) || (S.clawPick && S.clawPick.id === p.id))) {
+      const d = S.drag && S.drag.kind === 'clawmk' && S.drag.p === p ? S.drag.which : null;
+      // 投影線：從平臺往下畫到會夾到／放到的地方，最後一格是 v；放的位置下面沒有可以放的地方就畫到夾子搆不到為止、顏色變暗
+      for (const w of ['a', 'b']) {
+        const cx = p[w] + 1, h = floorHit(cx + 0.5, R.y + 1.5), lim = R.y + 1 + CLAW_LMAX, end = Math.min(Math.ceil(h.y) - 1, lim), good = w === 'a' || h.ok;
+        const tone = w === 'a' ? 'green' : 'gold', ropeEnd = clawX(p) === p[w] ? R.y + 1 + L : -1;
+        for (let r = R.y + 1; r <= end; r++) {
+          if (r <= ropeEnd) continue;
+          add(cx, r, r === end && h.y <= lim + 1 ? 'v' : ':', good ? tone : 'text', r === end ? (good ? 0.85 : 0.4) : (good ? 0.4 : 0.22));
+        }
+      }
+      for (const w of ['a', 'b']) { const P = clawMarkPos(p, w); add(P.x + 0.5, P.y, w === 'a' ? '夾' : '放', w === 'a' ? 'green' : 'gold', d === w ? 1 : 0.9, false, 2); if (d === w) { add(P.x - 0.5, P.y, '<', 'hi', 0.8); add(P.x + 3, P.y, '>', 'hi', 0.8); } }
+    }
+  }
+  function snapClaw(p) {
+    const s = st(); let best = null, bd = 3;
+    for (const R of s.parts) if (R.type === 'rail') {
+      const dy = Math.abs(p.y - R.y); if (dy > 2) continue;
+      const { lo, hi } = railRange(R); if (hi < lo || p.x + 1 < R.x - 1 || p.x + 1 > R.x + R.w) continue;
+      if (dy < bd) { bd = dy; best = R; }
+    }
+    if (!best) { delete p.rail; p._cx = p.x; return; }
+    const { lo, hi } = railRange(best);
+    p.rail = best.id; p.y = best.y; p.x = clamp(p.x, lo, hi); p._cx = p.x; p._rx = best.x;
+    if (p.a == null) p.a = lo; if (p.b == null) p.b = hi;
+    p.a = clamp(p.a, lo, hi); p.b = clamp(p.b, lo, hi);
+  }
+  // 往下最先碰到的東西：y 是高度；ok 表示可以把東西放在上面（輸送帶、箱子、展示架、充電座、輸送帶上的東西）
+  function floorHit(x, y0, skipIt) {
+    const s = st(); let best = s.grid.rows + 4, ok = false;
+    const at = (y, good) => { if (y < best) { best = y; ok = good; } };
+    for (const b of s.parts) if (b.type === 'belt') {
+      const G = sim.geo(s, b, null); if (!G) continue;
+      if (x < Math.min(G.x0, G.x1) || x > Math.max(G.x0, G.x1)) continue;
+      const yb = sim.yAt(G, x); if (yb != null && yb - 0.5 >= y0 - 0.05) at(yb - 0.5, true);
+    }
+    for (const q of s.parts) {
+      if (['belt', 'rail', 'claw', 'text', 'det', 'axle', 'lift', 'portal', 'catapult', 'pad'].includes(q.type) || ((q.type === 'filt' || q.type === 'boost') && q.claw)) continue;
+      if (q.type === 'box') { const G = sim.boxGeo(q, sim.boxCount(s, q)); if (x >= G.left && x <= G.right + 1 && G.top >= y0 - 0.05) at(G.top, true); continue; }
+      if (q.type === 'beacon') { if (x >= q.x + 1 && x < q.x + BC_W - 1 && q.y + 1 >= y0 - 0.05) at(q.y + 1, true); continue; }
+      const r = partRect(q); if (r && x >= r.x0 && x < r.x1 + 1 && r.y0 >= y0 - 0.05) at(r.y0, q.type === 'stand' || q.type === 'charger' || q.type === 'comb' || q.type === 'frame');
+    }
+    for (const it of s.items) {
+      if (it === skipIt || it.box || it.claw || it.beacon || it.comb || it.frame || it.lift || it.fly) continue;
+      const B = sim.body(it, null); if (x >= B.x0 && x <= B.x1 && B.y0 >= y0 - 0.05) at(B.y0, !!(it.belt || it.stand));
+    }
+    return { y: best, ok };
+  }
+  const floorAt = (x, y0, skipIt) => floorHit(x, y0, skipIt).y;
+  // 夾得到的東西：正下方、頂端在夾頭下面
+  function clawTarget(p, x, y0) {
+    let best = null, by = Infinity;
+    for (const it of st().items) {
+      if (it.box || it.claw || it.beacon || it.comb || it.frame || it.lift || it.fly || it._held) continue;
+      const B = sim.body(it, null); if (x < B.x0 - 0.2 || x > B.x1 + 0.2 || B.y0 < y0 - 0.6) continue;
+      if (B.y0 < by) { by = B.y0; best = it; }
+    }
+    return best ? { it: best, top: by } : null;
+  }
+  const clawOk = p => { const f = clawFilter(p); return it => !f || kindMatch(it, f.kind || 'battery'); };
+  // 從 y0 往下：最上面那個東西符合篩選器就夾它；下面是箱子就從箱子裡拿最早放進去的符合的
+  function clawFind(p, hx, y0) {
+    const s = st(), R = railOf(p); if (!R) return null;
+    const tg = clawTarget(p, hx, y0), fl = Math.min(floorAt(hx, y0), tg ? tg.top : Infinity), ok = clawOk(p);
+    if (fl - R.y - 1 > CLAW_LMAX) return null;
+    if (tg && Math.abs(tg.top - fl) < 0.3) return ok(tg.it) ? { it: tg.it, top: fl } : null;
+    const box = s.parts.find(b => b.type === 'box' && (G => hx >= G.left && hx <= G.right + 1 && Math.abs(G.top - fl) < 0.3)(sim.boxGeo(b, sim.boxCount(s, b))));
+    if (box) { const it = s.items.filter(i => i.box === box.id).sort((a, b) => a.bt - b.bt).find(ok); if (it) return { it, box, top: fl }; }
+    // 燈塔：只拿沒電的電池（亮著的不動）
+    const bc = s.parts.find(b => b.type === 'beacon' && hx >= b.x + 1 && hx < b.x + BC_W - 1 && Math.abs(b.y + 1 - fl) < 0.3);
+    if (bc) { const it = beaconItem(bc); if (it && powOf(it) <= 0 && ok(it)) return { it, beacon: bc, top: fl }; }
+    // 脈波框架：只拿能量用完的方塊
+    const fr = s.parts.find(b => b.type === 'frame' && hx >= b.x && hx <= b.x + FR_W && Math.abs(b.y - fl) < 0.3);
+    if (fr) { const it = frameCube(fr); if (it && powOf(it) <= 0 && ok(it)) return { it, frame: fr, top: fl }; }
+    return null;
+  }
+  const clawBoost = c => st().parts.find(q => q.type === 'boost' && q.claw === c.id);
+  const clawMul = c => { const b = clawBoost(c); return b ? b.mul * (b._burst > performance.now() ? 2 : 1) : 1; };
+  const clawBoostPos = c => ({ x: clawX(c) + 1, y: c.y - 1 - (clawFilter(c) ? 1 : 0) });
+  // 夾／放兩個字的位置：夾子停在那裡、上面又裝了東西，字就往上排
+  function clawMarkPos(p, w) {
+    const R = railOf(p), v = p[w] ?? clawX(p), n = (clawFilter(p) ? 1 : 0) + (clawBoost(p) ? 1 : 0);
+    return { x: v, y: R.y - 1 - (Math.abs(clawX(p) - v) <= 3 ? n : 0) };
+  }
+  function clawMarkAt(c) {
+    const p = S.sel && S.sel.kind === 'part' && sim.byId(st(), S.sel.id); if (!p || p.type !== 'claw' || !railOf(p)) return null;
+    for (const w of ['a', 'b']) { const P = clawMarkPos(p, w); if (Math.floor(c.y) === P.y && c.x >= P.x + 0.3 && c.x <= P.x + 2.7) return { p, which: w }; }
+    return null;
+  }
+  // 設定夾／放的位置：不能跟另一個在同一點（至少差兩格）
+  function setClawMark(p, w, cx) {
+    const R = railOf(p); if (!R) return false;
+    const { lo, hi } = railRange(R), o = p[w === 'a' ? 'b' : 'a'];
+    let v = clamp(Math.round(cx - 1.5), lo, Math.max(lo, hi));
+    if (o != null && hi - lo >= 2 && Math.abs(v - o) < 2) { v = v >= o ? o + 2 : o - 2; if (v < lo || v > hi) v = v < lo ? o + 2 : o - 2; if (v < lo || v > hi) return false; }
+    if (p[w] === v) return false;
+    p[w] = v; store.dirty(); return true;
+  }
+  const heldTop = it => it.y - sim.body({ ...it, belt: null }, null).y0;
+  const heldBot = it => sim.body({ ...it, belt: null }, null).y1 - it.y;
+  function clawGo(p, x, then) { p._st = 'go'; p._goal = x; p._then = then; }
+  // 跑一輪：夾的位置下面有東西可以夾才出發，不然留在原地
+  function clawStart(p) {
+    if (p._st && p._st !== 'idle') return false; const R = railOf(p); if (!R) return false;
+    if (p._it) { clawGo(p, p.b, 'drop'); return true; }
+    if (!clawFind(p, p.a + 1.5, R.y + 2)) return false;
+    clawGo(p, p.a, 'down'); fire('claw:start', { p }); return true;
+  }
+  function clawGrab(p, it) {
+    delete it.box; delete it.bt; delete it.stand; delete it.beacon; delete it.frame;
+    it.claw = p.id; it.belt = null; it.s = null; it.vx = it.vy = 0; p._it = it.id; store.dirty(); fire('claw:grab', { p, it });
+  }
+  function clawRelease(p) {
+    const it = st().items.find(i => i.id === p._it); p._it = null;
+    if (it) { delete it.claw; it.vx = it.vy = 0; fire('claw:drop', { p, it }); }
+    store.dirty();
+  }
+  function tickClaws(now) {
+    const s = st(), dt = Math.min(0.05, (now - (S.clawT || now)) / 1000); S.clawT = now;
+    for (const p of s.parts) {
+      if (p.type !== 'claw') continue;
+      const R = railOf(p);
+      if (!R) { if (p._it) clawRelease(p); continue; }
+      if (S.drag && S.drag.p === p && S.drag.kind !== 'clawmk') { p._cx = p.x; continue; }
+      if (p._cx == null) p._cx = p.x; if (p._L == null) p._L = 1; if (!p._st) p._st = 'idle';
+      // 平臺被拖走或改長度：夾子跟著走、不能超出平臺
+      if (p._rx != null && p._rx !== R.x) { const d = R.x - p._rx; p._cx += d; if (p.a != null) p.a += d; if (p.b != null) p.b += d; if (p._goal != null) p._goal += d; }
+      p._rx = R.x; p.y = R.y;
+      const { lo, hi } = railRange(R), top = Math.max(lo, hi);
+      p.a = clamp(p.a ?? lo, lo, top); p.b = clamp(p.b ?? hi, lo, top); p._cx = clamp(p._cx, lo, top);
+      if (hi - lo >= 2 && Math.abs(p.a - p.b) < 2) p.b = p.a + 2 <= hi ? p.a + 2 : p.a - 2;
+      let held = p._it ? s.items.find(i => i.id === p._it && i.claw === p.id) : null;
+      if (p._it && !held) { p._it = null; if (p._st === 'down' || p._st === 'drop') p._st = 'up'; }
+      const k = clawMul(p), hx = p._cx + 1.5, headY = () => R.y + 1 + p._L, rope = 8 * k * dt;
+      if (p._st === 'idle') {
+        p._L = Math.max(1, p._L - rope);
+        if (p.mode !== 'sig' && p.mode !== 'off' && now >= (p._wait || 0) && p._L <= 1) { p._wait = now + 150; clawStart(p); }
+      } else if (p._st === 'go') {
+        const d = p._goal - p._cx, v = 10 * k * dt;
+        if (Math.abs(d) <= v) { p._cx = p._goal; p._st = p._then; if (p._st === 'idle') p._wait = now + 300; }
+        else p._cx += Math.sign(d) * v;
+      } else if (p._st === 'drop') {
+        // 到了放的位置：下面有可以放的地方（輸送帶、箱子…）才往下放，不然在原本的高度直接鬆開
+        if (!held) p._st = 'up';
+        else {
+          const bot = headY() + heldTop(held) + heldBot(held), h = floorHit(hx, bot - 0.3, held);
+          if (h.ok && h.y - 0.4 - bot + p._L <= CLAW_LMAX) p._st = 'down';
+          else { clawRelease(p); held = null; p._st = 'up'; }
+        }
+      } else if (p._st === 'down') {
+        const hy = headY();
+        if (held) {
+          const bot = hy + heldTop(held) + heldBot(held), fl = floorAt(hx, bot - 0.3, held);
+          if (bot + rope >= fl - 0.4 || p._L >= CLAW_LMAX) { p._L += Math.max(0, Math.min(rope, fl - 0.4 - bot)); clawRelease(p); held = null; p._st = 'up'; }
+          else p._L += rope;
+        } else {
+          const tg = clawTarget(p, hx, hy), fl = Math.min(floorAt(hx, hy), tg ? tg.top : Infinity);
+          if (hy + rope >= fl - 0.05 || p._L >= CLAW_LMAX) {
+            p._L = Math.max(1, Math.min(p._L + rope, fl - R.y - 1));
+            const f = clawFind(p, hx, hy - 0.5);
+            if (f) { if (f.beacon) { delete f.it.beacon; fire('beacon:out', { p: f.beacon, it: f.it }); } clawGrab(p, f.it); if (f.box) { S.boxFx[f.box.id + 'o'] = now; fire('box:out', { it: f.it, p: f.box }); } }
+            else p._fail = true;
+            p._st = 'up';
+          } else p._L += rope;
+        }
+      } else if (p._st === 'up') {
+        p._L -= rope;
+        if (p._L <= 1) {
+          p._L = 1;
+          if (held) clawGo(p, p.b, 'drop');
+          else { p._st = 'idle'; p._wait = now + (p._fail ? 800 : 300); p._fail = false; }
+        }
+      }
+      p.x = clawX(p);
+      if (held) { held.x = hx; held.y = R.y + 1 + p._L + heldTop(held); held.vx = held.vy = 0; held.belt = null; }
+    }
+  }
 
   /* ---------- 展示架：插座＋柱子＋底座，電池插在上面；底座對齊並排會拼成一整排，高度可以調 ---------- */
   const STAND_W = 5, STAND_HMAX = 24;
@@ -928,7 +1475,7 @@
     for (const p of stands) {
       if (standItem(p)) continue;
       const cx = p.x + 2.5;
-      const it = s.items.find(i => (i.kind === 'battery' || i.kind === 'fbat') && !i.stand && !i.box && !i.belt && !i._held && !i.lift && !i.fly && !(i.wait > 0) && i.vy >= 0 && Math.abs(i.x - cx) < 2.2 && i.y >= p.y - 1.2 && i.y <= p.y + 1.6);
+      const it = s.items.find(i => (i.kind === 'battery' || i.kind === 'fbat') && !i.stand && !i.claw && !i.beacon && !i.box && !i.belt && !i._held && !i.lift && !i.fly && !(i.wait > 0) && i.vy >= 0 && Math.abs(i.x - cx) < 2.2 && i.y >= p.y - 1.2 && i.y <= p.y + 1.6);
       if (it) { it.stand = p.id; it.x = cx; it.y = p.y + 0.35; it.vx = it.vy = 0; S.standFx[p.id] = now; fire('stand:in', { p, it }); store.dirty(); }
     }
   }
@@ -958,7 +1505,7 @@
       if (o.type !== 'outlet' || !o.ach || now - (o._at || 0) < 900) continue;
       o._at = now;
       // 每一輪每顆只派一次：掉回倉庫的不會一直被重新派出來
-      const sent = o._sent || (o._sent = new Set()), t = achHome().find(x => !sent.has(x.id));
+      const sent = o._sent || (o._sent = new Set()), t = achHome().find(x => !sent.has(x.id) && !x.fusedAt);
       if (!t) { o.ach = false; o._sent = null; store.dirty(); say(`派發點 ${o.label}：已完成的電池都派出來了`, 'ok'); continue; }
       const r = sim.spawn('battery', t.id, null, o.id); if (!r) continue;
       sent.add(t.id);
@@ -966,7 +1513,7 @@
     }
   }
 
-  /* ---------- 通量檢測機：[ ] 框住一段路，東西穿過去就通知接在上面的監測器 ---------- */
+  /* ---------- 通量偵測模塊：[ ] 框住一段路，東西穿過去就通知接在上面的監測器 ---------- */
   const DET_MIN = 3, DET_MAX = 40;
   const detLen = p => clamp(p.w || 7, DET_MIN, DET_MAX);
   const detMon = p => st().parts.find(m => m.type === 'monitor' && m.det === p.id);
@@ -1048,6 +1595,10 @@
   // 接在一起的東西跟著走：檢測機上的監測器、監測器旁邊的程式文字
   function syncAttached() {
     const s = st();
+    for (const f of s.parts) if (f.type === 'filt' && f.claw) {
+      const c = sim.byId(s, f.claw); if (!c || c.type !== 'claw' || !c.rail) { delete f.claw; continue; }
+      f.x = clawX(c) - 1; f.y = c.y - 1;
+    }
     for (const f of s.parts) if (f.type === 'filt' && f.box) {
       const b = sim.byId(s, f.box); if (!b || b.type !== 'box') { delete f.box; continue; }
       const P = filtSlot(b); if (P.x !== f.x || P.y !== f.y) { f.x = P.x; f.y = P.y; store.dirty(); }
@@ -1074,11 +1625,12 @@
   /* ---------- 程式文字：一行一條「條件 → 動作」 ---------- */
   const PROG_HELP = '程式寫法：文字貼著監測器放，一行一條「條件 → 動作」，從上往下找第一條符合的\n' +
     '顯示：沒有 → 的行可以寫 {石頭} {電池} {子任務} {假能量塊} {總數} {名單} {子任務名單} {時間} {訊號} {通過} {最後}，會換成監測器看著的東西\n條件：任何／電池／石頭／子任務／假電池／假能量塊／生鏽／已完成／充滿／"名字裡的字"／x3（每 3 個才一次）\n' +
-    '動作：訊號／煙花／發射／說 一句話（{名} 換成東西的名字、{數} 是第幾個）／忽略\n' +
-    '例：石頭 x3 → 發射\n例："CMPT" → 煙花, 說 {名} 過去了\n沒有 → 的行只是備註；沒寫程式時，每個東西通過都送訊號';
+    '動作：訊號／煙花／音效／發射／說 一句話（{名} 換成東西的名字、{數} 是第幾個）／忽略\n' +
+    '聲音：叮／咚／嗶／鈴／音階（每次往上一個音），後面可加 高、低，直接在監測器這裡響\n' +
+    '例：石頭 x3 → 發射\n例：任何 → 音階\n例："CMPT" → 煙花, 說 {名} 過去了\n沒有 → 的行只是備註；沒寫程式時，每個東西通過都送訊號';
   const ARROW = /\s*(?:→|->|=>|⇒|＞|>)\s*/;
   const ANY_W = new Set(['任何', '全部', '所有', '東西', '*']), KIND_W = { 電池: 'battery', 任務: 'battery', 石頭: 'rock', 子任務: 'sub', 假能量塊: 'fe', 假能量: 'fe', 假電池: 'fbat', 生鏽: 'rust', 已完成: 'ach' }, FULL_W = new Set(['充滿', '滿', '已充滿']);
-  const ACT_W = { 訊號: 'sig', 送訊號: 'sig', signal: 'sig', 煙花: 'fx', 效果: 'fx', 發射: 'rk', 火箭: 'rk', 火箭炮: 'rk', 忽略: 'none', 停: 'none', 無: 'none', 不要: 'none' };
+  const ACT_W = { 訊號: 'sig', 送訊號: 'sig', signal: 'sig', 煙花: 'fx', 效果: 'fxall', 效果生成器: 'fxall', 音效: 'snd', 聲音: 'snd', 發射: 'rk', 火箭: 'rk', 火箭炮: 'rk', 忽略: 'none', 停: 'none', 無: 'none', 不要: 'none' };
   const progCache = new Map();
   function parseProg(text) {
     if (progCache.has(text)) return progCache.get(text);
@@ -1096,6 +1648,8 @@
       for (const seg of R.split(/[,，、+]/).map(x => x.trim()).filter(Boolean)) {
         const say_ = seg.match(/^(?:說|提示|say)\s*(.*)$/i);
         if (say_) { r.acts.push({ k: 'say', msg: say_[1] }); continue; }
+        const tn = seg.match(/^(叮|咚|嗶|鈴|音階)\s*(高|低)?$/);
+        if (tn) { r.acts.push({ k: 'tone', snd: { 叮: 'ding', 咚: 'dong', 嗶: 'beep', 鈴: 'bell', 音階: 'scale' }[tn[1]], shift: tn[2] === '高' ? 12 : tn[2] === '低' ? -12 : 0 }); continue; }
         const k = ACT_W[seg]; if (!k) return { line, kind: 'bad', at: m.index, alen: m[0].length };
         r.acts.push({ k });
       }
@@ -1108,6 +1662,7 @@
   function itemName(it) {
     const t = it.task && store.task(it.task);
     if (it.kind === 'rock') return it.fe ? '假能量塊' : '石頭';
+    if (it.kind === 'cube') return '脈波方塊';
     if (it.kind === 'sub') { const sb = t && t.subs.find(x => x.id === it.sub); return sb ? sb.title : '子任務'; }
     return t ? t.title : '電池';
   }
@@ -1129,6 +1684,8 @@
       const fill = msg => (msg || '{名}').replace(/\{名\}/g, itemName(it)).replace(/\{數\}/g, String(n));
       for (const a of r.acts) {
         if (a.k === 'sig') monSignal(m); else if (a.k === 'fx') monSignal(m, 'fx'); else if (a.k === 'rk') monSignal(m, 'rocket');
+        else if (a.k === 'snd') monSignal(m, 'fxsnd'); else if (a.k === 'fxall') monSignal(m, 'fxall');
+        else if (a.k === 'tone') playTone(a.snd, a.shift, m.x + 3, m.y - 1, n - 1);
         else if (a.k === 'say') say(fill(a.msg));
       }
       return;
@@ -1214,12 +1771,23 @@
     if (p.type === 'det') { detCells(p, now, add); return L; }
     if (p.type === 'stand') { standCells(p, now, add); return L; }
     if (p.type === 'filt') { filtCells(p, now, add); return L; }
+    if (p.type === 'rail') { railCells(p, now, add); return L; }
+    if (p.type === 'pad') { padCells(p, now, add); return L; }
+    if (p.type === 'beacon') { beaconCells(p, now, add); return L; }
+    if (p.type === 'comb') { combCells(p, now, add); return L; }
+    if (p.type === 'frame') { frameCells(p, now, add); return L; }
+    if (p.type === 'claw') { clawCells(p, now, add); return L; }
     if (p.type === 'button') { btnCells(p, now, add); return L; }
     if (p.type === 'catapult') { catCells(p, now, add, gm); return L; }
     if (p.type === 'clock') { clockCells(p, now, add); return L; }
     if (p.type === 'lift') { liftCells(p, now, add, gm); return L; }
     if (p.type === 'text') {
       if (S.edit && S.edit.id === p.id) return L;   // 正在打字：畫面交給輸入框
+      if (p.frame) {   // 加框：外面空一格，角是 +
+        const z = textSize(p), L0 = p.x - 2, R0 = p.x + z.w + 1, T0 = p.y - 1, B0 = p.y + z.h, ft = p.color || 'hi';
+        for (let x = L0; x <= R0; x++) { const e = x === L0 || x === R0; add(x, T0, e ? '+' : '-', ft, 0.6, true); add(x, B0, e ? '+' : '-', ft, 0.6, true); }
+        for (let y = T0 + 1; y < B0; y++) { add(L0, y, '|', ft, 0.6, true); add(R0, y, '|', ft, 0.6, true); }
+      }
       if (p.mon && sim.byId(st(), p.mon)) { progCells(p, now, add); return L; }
       const tone = p.color || 'hi';
       p.text.split('\n').forEach((ln, r) => { let x = 0; for (const q of cells(ln)) { if (q.ch !== ' ') add(p.x + x, p.y + r, q.ch, tone, tone === 'rain' ? 0.75 : 0.92, true, q.w); x += q.w; } });
@@ -1296,6 +1864,12 @@
     if (p.type === 'det') { const n = detLen(p); return p.rot ? { x0: p.x, x1: p.x, y: p.y + Math.floor((n - 1) / 2) } : { x0: p.x, x1: p.x + n - 1, y: p.y }; }
     if (p.type === 'stand') return { x0: p.x, x1: p.x + STAND_W - 1, y: p.y };
     if (p.type === 'filt') return { x0: p.x, x1: p.x + FILT_W - 1, y: p.y };
+    if (p.type === 'rail') return { x0: p.x, x1: p.x + p.w - 1, y: p.y };
+    if (p.type === 'pad') return { x0: p.x, x1: p.x + PAD_W - 1, y: p.y };
+    if (p.type === 'beacon') return { x0: p.x + 1, x1: p.x + BC_W - 2, y: p.y };
+    if (p.type === 'comb') return { x0: p.x, x1: p.x + CB_W - 1, y: p.y };
+    if (p.type === 'frame') return { x0: p.x, x1: p.x + FR_W - 1, y: p.y };
+    if (p.type === 'claw') return { x0: clawX(p), x1: clawX(p) + CLAW_W - 1, y: p.y };
     if (p.type === 'button') return { x0: p.x - 1, x1: p.x + 1, y: p.y };
     if (p.type === 'gen') return { x0: p.x - (p.out === 'left' ? 1 : 0), x1: p.x + GEN_W - 1 + (p.out === 'right' ? 1 : 0), y: p.y + 1 };
     if (p.type === 'box') { const G = sim.boxGeo(p, sim.boxCount(st(), p)); return { x0: G.left, x1: G.right, y: Math.floor((G.top + G.bottom) / 2) }; }
@@ -1383,7 +1957,7 @@
     for (const a of s.parts) if (a.type === 'catapult' && a.role === 'L' && [a.id, a.pair].some(id => isSel(id) || S.hover === id)) {
       const b = sim.byId(s, a.pair); if (b) for (const [x, y] of catPath(a, b, gm)) put(x, y, '·', 'yellow', 0.45, 1, false);
     }
-    for (const type of ['lift', 'det', 'stand', 'filt', 'text', 'clock', 'axle', 'motor', 'gen', 'boost', 'outlet', 'box', 'charger', 'portal', 'catapult', 'monitor', 'fx', 'rocket', 'button']) for (const p of s.parts) if (p.type === type) {
+    for (const type of ['frame', 'comb', 'beacon', 'pad', 'lift', 'rail', 'claw', 'det', 'stand', 'filt', 'text', 'clock', 'axle', 'motor', 'gen', 'boost', 'outlet', 'box', 'charger', 'portal', 'catapult', 'monitor', 'fx', 'rocket', 'button']) for (const p of s.parts) if (p.type === type) {
       // 傳送門、彈射器：滑鼠停在其中一個（或選中它），另一個也一起亮、加括號
       const mate = (p.type === 'portal' || p.type === 'catapult') && (S.hover === p.pair || isSel(p.pair));
       const PL = partCells(p, now, gm);
@@ -1400,9 +1974,10 @@
       const A = sim.byId(s, S.link.from);
       if (A) { const ax = A.type === 'clock' ? A.x + 10 : A.type === 'monitor' ? A.x + 3 : A.x, ay = A.type === 'clock' ? A.y + CLK_H : A.type === 'monitor' ? A.y + 1 : A.y; for (const [x, y] of line(ax, ay, Math.floor(S.mouse.x), Math.floor(S.mouse.y)).slice(1)) put(x, y, '·', 'gold', 0.8); }
     }
+    drawCombs(now);
     let hoverLabel = null;
     for (const it of s.items) {
-      if (it.wait > 0 || it.box) continue;
+      if (it.wait > 0 || it.box || it.comb) continue;
       if (it.fly && !reduced) {
         const F = it.fly, k = Math.min(1, F.t / F.dur);
         for (let j = 1; j <= 4; j++) { const kk = k - j * 0.035; if (kk <= 0) break; put(Math.floor(F.x0 + (F.x1 - F.x0) * kk), Math.floor(F.y0 + (F.y1 - F.y0) * kk - F.h * 4 * kk * (1 - kk)), j === 1 ? garbChar(j * 7 + hashStr(it.id), now) : '·', 'yellow', 0.8 - j * 0.15); }
@@ -1410,8 +1985,11 @@
       const G = itemGeo(it, gm.m), sel = isSel(it.id) || (it.kind === 'battery' && it.task === S.whHover), born = S.born[it.id];
       if (it.kind === 'battery') {
         const t = store.task(it.task);
-        drawBattery(G.ax, G.ay, G.nx, G.ny, t, now, { sel, born, seed: hashStr(it.id) });
+        drawBattery(G.ax, G.ay, G.nx, G.ny, t, now, { sel, born, seed: hashStr(it.id), pow: it.pow });
         if ((S.hover === it.id || sel) && t) hoverLabel = { text: t.title, x: G.ax + G.nx * (13 * S.cw + S.chh * 0.7), y: G.ay + G.ny * (13 * S.cw + S.chh * 0.7) };
+      } else if (it.kind === 'cube') {
+        const B = sim.body(it, gm.m); drawCube(B.cx, B.cy, it, now, { sel, born });
+        if ((S.hover === it.id || sel) && it.cube) hoverLabel = { text: `脈波方塊 · ${it.cube.n} 個任務 · ${durLong(it.cube.ms)}${powOf(it) < 1 ? ` · 剩 ${Math.round(powOf(it) * 100)}%` : ''}`, x: sx(B.cx), y: sy(B.y0 - 0.8) };
       } else if (it.kind === 'rock') {
         drawRock(G.ax + G.nx * 0.5 * S.chh, G.ay + G.ny * 0.5 * S.chh, G.tx, G.ty, it, now, { sel, born });
       } else drawCapsule(G.cx, G.cy, G.tx, G.ty, it, now, { sel, born, open: S.hover === it.id || sel });
@@ -1433,6 +2011,8 @@
       if (S.placing.part.type === 'catapult') { const o = { type: 'catapult', role: 'T', x: S.placing.part.x + 16, y: S.placing.part.y - 2 }; clampPart(o); emit(partCells(o, now, null), '__preview2', now, true, 0.5); }
       if (S.placing.part.type === 'portal') emit(partCells(mateOf(S.placing.part), now, null), '__preview2', now, true, 0.5);
     }
+    drawSpots(now);
+    drawNotes(now);
     // 框選中的方框：角是 +，邊是虛線
     if (S.drag && S.drag.kind === 'box' && S.drag.moved) {
       const a = S.drag.c0, b = S.drag.c1, X0 = Math.floor(Math.min(a.x, b.x)), X1 = Math.floor(Math.max(a.x, b.x)), Y0 = Math.floor(Math.min(a.y, b.y)), Y1 = Math.floor(Math.max(a.y, b.y));
@@ -1614,6 +2194,17 @@
     store.log('achieve', t.id); fire('task:achieve', { task: t });
     say(`完成：${t.title}`, 'ok');
   }
+  // 任務清單裡充滿的電池點兩下：直接移到完成（電池在場上就從場上收走）
+  function quickAchieve(t) {
+    if (!t || t.achievedAt || !store.full(t)) return false;
+    const it = st().items.find(i => i.kind === 'battery' && i.task === t.id);
+    if (it) { if (it.claw) { const cl = sim.byId(st(), it.claw); if (cl) cl._it = null; } achieve(it, t); return true; }
+    for (const c of chargers()) { let hit = false; c.slots.forEach((x, i) => { if (x && x.task === t.id) { c.slots[i] = null; hit = true; } }); if (hit) compact(c); }
+    const tab = $('wh').querySelector('[data-tab="ach"]'); scramble(tab, null, { origin: 0, dur: 420 });
+    t.achievedAt = new Date().toISOString(); S.open.delete(t.id);
+    store.log('achieve', t.id); store.dirty(); fire('task:achieve', { task: t });
+    say(`完成：${t.title}`, 'ok'); return true;
+  }
   // 完成的任務只要有東西取消勾選，就回到任務
   function revert(t) {
     if (!t.achievedAt || store.full(t)) return;
@@ -1626,6 +2217,7 @@
   }
   const ev = {
     void(it) {
+      if (it.kind === 'cube') { removeItem(it, false); fire('item:void', { it }); say('脈波方塊掉出場外了', 'warn'); return; }
       if (it.kind === 'rock') { removeItem(it, true, true); fire('item:void', { it }); return; }
       const t = store.task(it.task);
       if (it.kind === 'battery' && t && t.fake) { removeItem(it, true, true); fire('item:void', { it }); store.state.tasks = store.state.tasks.filter(x => x !== t); say(`${t.title} 掉出場外`); return; }
@@ -1857,6 +2449,12 @@
     if (p.type === 'rocket') { p.x = clamp(p.x, 0, g.cols - RK_W); p.y = clamp(p.y, 4, g.rows - 6); return; }
     if (p.type === 'fx') { p.x = clamp(p.x, 0, g.cols - FX_W); p.y = clamp(p.y, 0, g.rows - 6); return; }
     if (p.type === 'monitor') { p.x = clamp(p.x, 0, g.cols - MON_W); p.y = clamp(p.y, 0, g.rows - 7); return; }
+    if (p.type === 'rail') { p.w = clamp(p.w || 20, RAIL_MIN, Math.min(RAIL_MAX, g.cols)); p.x = clamp(p.x, 0, g.cols - p.w); p.y = clamp(p.y, 1, g.rows - 4); return; }
+    if (p.type === 'comb') { p.x = clamp(p.x, 0, g.cols - CB_W); p.y = clamp(p.y, 1, g.rows - CB_H - 3); return; }
+    if (p.type === 'frame') { p.x = clamp(p.x, 0, g.cols - FR_W); p.y = clamp(p.y, 1, g.rows - FR_H - 2); return; }
+    if (p.type === 'beacon') { p.x = clamp(p.x, 0, g.cols - BC_W); p.y = clamp(p.y, 0, g.rows - BC_H - 3); return; }
+    if (p.type === 'pad') { p.x = clamp(p.x, 0, g.cols - PAD_W); p.y = clamp(p.y, 1, g.rows - 4); return; }
+    if (p.type === 'claw') { p.x = clamp(p.x, 0, g.cols - CLAW_W); p.y = clamp(p.y, 1, g.rows - 4); return; }
     if (p.type === 'stand') { p.x = clamp(p.x, 0, g.cols - STAND_W); p.y = clamp(p.y, 8, g.rows - 5 - standH(p)); return; }
     if (p.type === 'det') { const n = detLen(p); if (p.rot) { p.x = clamp(p.x, 1, g.cols - 2); p.y = clamp(p.y, 0, g.rows - 4 - n); } else { p.x = clamp(p.x, 0, g.cols - n); p.y = clamp(p.y, 3, g.rows - 5); } return; }
     if (p.type === 'button') { p.x = clamp(p.x, 1, g.cols - 2); p.y = clamp(p.y, 0, g.rows - 5); return; }
@@ -1889,7 +2487,7 @@
     if (best) { const was = p.belt; p.belt = best.id; p.f = bf; if (was !== best.id) p.dir = Math.abs(best.x1 - best.x0) >= Math.abs(best.y1 - best.y0) * sim.ASPECT ? 0 : 1; }
     else { delete p.belt; delete p.f; }
   }
-  // 加速器靠近馬達正下方、或升降機下面那條輸送帶的正中間下方就貼上去
+  // 加速模塊靠近馬達正下方、或升降機下面那條輸送帶的正中間下方就貼上去
   function liftBoostPos(e) {
     const { B } = sim.liftBelts(st(), e, null); if (!B) return null;
     const x = e.x + Math.floor((e.w - 1) / 2), y = Math.round(sim.yAt(B, x + 0.5) - 0.5) + 1;
@@ -1898,7 +2496,7 @@
   function snapBoost(p) {
     const s = st(); let best = null, bd = 2.6;
     for (const m of s.parts) if (m.type === 'motor') {
-      const o = s.parts.find(q => q.type === 'boost' && q !== p && !q.lift && !q.gen && q.x === m.x && q.y === m.y + 1); if (o) continue;
+      const o = s.parts.find(q => q.type === 'boost' && q !== p && !q.lift && !q.gen && !q.claw && q.x === m.x && q.y === m.y + 1); if (o) continue;
       const d = Math.hypot(p.x - m.x, (p.y - m.y - 1) * 1.5); if (d < bd) { bd = d; best = { x: m.x, y: m.y + 1 }; }
     }
     for (const e of s.parts) if (e.type === 'lift') {
@@ -1911,10 +2509,15 @@
       if (s.parts.some(q => q.type === 'boost' && q !== p && q.gen === g.id)) continue;
       const P = genBoostPos(g), d = Math.hypot(p.x - P.x, (p.y - P.y) * 1.5); if (d < Math.max(bd, 3.2)) { bd = d; best = { ...P, gen: g.id }; }
     }
-    delete p.lift; delete p.gen;
-    if (best) { p.x = best.x; p.y = best.y; if (best.lift) p.lift = best.lift; if (best.gen) p.gen = best.gen; }
+    // 夾子：放在夾子上面（有篩選器就疊在篩選器上面）
+    for (const c of s.parts) if (c.type === 'claw' && c.rail) {
+      if (s.parts.some(q => q.type === 'boost' && q !== p && q.claw === c.id)) continue;
+      const P = clawBoostPos(c), d = Math.hypot(p.x - P.x, (p.y - P.y) * 1.5); if (d < Math.max(bd, 3)) { bd = d; best = { ...P, claw: c.id }; }
+    }
+    delete p.lift; delete p.gen; delete p.claw;
+    if (best) { p.x = best.x; p.y = best.y; if (best.lift) p.lift = best.lift; if (best.gen) p.gen = best.gen; if (best.claw) p.claw = best.claw; }
   }
-  // 暫存箱靠近派發點上方就疊上去（箱底在派發點正上方一格、中心對齊）
+  // 箱子靠近派發點上方就疊上去（箱底在派發點正上方一格、中心對齊）
   function snapBox(p) {
     for (const o of st().parts) if (o.type === 'outlet' && Math.abs(p.x - (o.x + 2)) <= 2 && Math.abs(p.y - (o.y - 1)) <= 2) { p.x = o.x + 2; p.y = o.y - 1; return; }
   }
@@ -1933,6 +2536,12 @@
     if (type === 'monitor') return { type, x: 0, y: 0, link: null, when: 'full' };
     if (type === 'det') return { type, x: 0, y: 0, w: 7, rot: 0 };
     if (type === 'stand') return { type, x: 0, y: 0, h: 2 };
+    if (type === 'rail') return { type, x: 0, y: 0, w: 20 };
+    if (type === 'pad') return { type, x: 0, y: 0 };
+    if (type === 'beacon') return { type, x: 0, y: 0, dur: 60 };
+    if (type === 'comb') return { type, x: 0, y: 0, out: 'down' };
+    if (type === 'frame') return { type, x: 0, y: 0, rate: 60 };
+    if (type === 'claw') return { type, x: 0, y: 0, mode: 'auto' };
     if (type === 'fx') return { type, x: 0, y: 0, kind: 'firework' };
     if (type === 'catapult') return { type, x: 0, y: 0, role: 'L' };
     if (type === 'portal') return { type, x: 0, y: 0, color: 'blue', dir: 0 };
@@ -1942,7 +2551,7 @@
     return { type, x: 0, y: 0 };
   }
   function centerOn(p, c) {
-    const off = { charger: [8, 4], outlet: [2, 0], rock: [2, 0], clock: [10, 2], text: [1, 0], lift: [1, 0], box: [0, -1], gen: [5, 1], rocket: [3, 0], fx: [2, 1], monitor: [3, 1], det: [3, 0], stand: [2, 1], fe: [2, 0], fbat: [6, 0], filt: [2, 0] }[p.type] || [0, 0];
+    const off = { charger: [8, 4], outlet: [2, 0], rock: [2, 0], clock: [10, 2], text: [1, 0], lift: [1, 0], box: [0, -1], gen: [5, 1], rocket: [3, 0], fx: [2, 1], monitor: [3, 1], det: [3, 0], rail: [10, 0], claw: [1, 0], pad: [3, 0], beacon: [4, 7], comb: [11, 5], frame: [8, 4], stand: [2, 1], fe: [2, 0], fbat: [6, 0], filt: [2, 0] }[p.type] || [0, 0];
     p.x = Math.floor(c.x) - off[0]; p.y = Math.floor(c.y) - off[1];
     clampPart(p);
     snapAfterMove(p);
@@ -1956,6 +2565,8 @@
     if (p.type === 'monitor') snapMonitor(p);
     if (p.type === 'stand') snapStand(p);
     if (p.type === 'filt') snapFilter(p);
+    if (p.type === 'claw') snapClaw(p);
+    if (p.type === 'pad') snapPad(p);
     if (p.type === 'text') attachText(p, textMonitor(p));
   }
   function addPart(p) {
@@ -1997,12 +2608,18 @@
     S.born[p.id] = performance.now();
     S.sel = { kind: 'part', id: p.id };
     if (p.type === 'rocket') say('火箭炮：選位置或方向，中間放一個按鈕，按按鈕發射');
-    if (p.type === 'button') { S.sel = null; say(hostOf(p) ? '按鈕：左鍵按一下觸發，右鍵刪除' : '按鈕：拖到火箭炮或效果的中間；左鍵按、右鍵刪除'); }
-    if (p.type === 'monitor') say(p.det ? `${pname(p)} 接上${pname(sim.byId(s, p.det))}：有東西通過就送訊號` : '監測器：綁定充電座或接到通量檢測機上，有事情時送訊號給貼著它的效果、火箭炮');
-    if (p.type === 'filt') say(p.box ? '篩選器裝上了：選要篩什麼、符合的和其他的各往哪邊出去' : '篩選器：拖到暫存箱的正下方裝上');
+    if (p.type === 'button') { S.sel = null; say(hostOf(p) ? '按鈕：左鍵按一下觸發，右鍵刪除' : '按鈕：拖到火箭炮或效果生成器的中間；左鍵按、右鍵刪除'); }
+    if (p.type === 'monitor') say(p.det ? `${pname(p)} 接上${pname(sim.byId(s, p.det))}：有東西通過就送訊號` : '監測器：綁定充電座或接到通量偵測模塊上，有事情時送訊號給貼著它的效果、火箭炮');
+    if (p.type === 'comb') say('電池組合器：已完成的電池碰到就插進去，湊滿 5 個合成脈波方塊');
+    if (p.type === 'frame') say('脈波框架：把脈波方塊放進來，能量用完前會一直發出脈波');
+    if (p.type === 'beacon') say('成就燈塔：電池碰到就會自己裝上；監測器可以在沒電時送訊號叫夾子來換');
+    if (p.type === 'pad') say(p.belt ? '夾取平臺：東西會停在上面等夾子，把夾子的「夾」對準它' : '夾取平臺：拖到輸送帶上');
+    if (p.type === 'rail') say('平臺：拖兩端調長度、拖中間移動；上面可以放夾子');
+    if (p.type === 'claw') say(p.rail ? '夾子：選取後拖「夾」「放」兩個字設定位置；上面可以裝篩選器、加速模塊' : '夾子：放到平臺上');
+    if (p.type === 'filt') say(p.claw ? '篩選器裝在夾子上：選要夾什麼' : p.box ? '篩選器裝上了：選要篩什麼、符合的和其他的各往哪邊出去' : '篩選器：拖到箱子的正下方或夾子上面裝上');
     if (p.type === 'stand') say('展示架：把電池丟到插座上就會插好；並排放會拼成一排，選取後上下拖插座調高度');
-    if (p.type === 'det') say('通量檢測機：把監測器拖到它上面接起來；選取後拖兩端調長度、R 旋轉');
-    if (p.type === 'fx') say('效果（煙花）：貼著監測器放，或中間放一個按鈕');
+    if (p.type === 'det') say('通量偵測模塊：把監測器拖到它上面接起來；選取後拖兩端調長度、R 旋轉');
+    if (p.type === 'fx') say('效果生成器：放煙花或音效；貼著監測器放，或中間放一個按鈕');
     store.dirty();
   }
   // 文字零件：直接在場景上打字。Enter 完成、Shift+Enter 換行、Esc 取消；清空就刪掉
@@ -2052,6 +2669,12 @@
     }
     if (p.type === 'charger' && S.evict && S.evict.c === p.id) S.evict = null;
     if (p.type === 'stand') for (const it of s.items.filter(i => i.stand === p.id)) { delete it.stand; it.vy = 0; }
+    if (p.type === 'claw') for (const it of s.items.filter(i => i.claw === p.id)) { delete it.claw; it.vy = 0; }
+    if (p.type === 'beacon') for (const it of s.items.filter(i => i.beacon === p.id)) { delete it.beacon; it.vy = 0; }
+    if (p.type === 'comb') for (const it of s.items.filter(i => i.comb === p.id)) { delete it.comb; delete it.ci; it.vy = 0; }
+    if (p.type === 'frame') for (const it of s.items.filter(i => i.frame === p.id)) { delete it.frame; it.vy = 0; }
+    if (p.type === 'rail') for (const q of s.parts) if (q.type === 'claw' && q.rail === p.id) { delete q.rail; for (const it of s.items.filter(i => i.claw === q.id)) { delete it.claw; it.vy = 0; } q._it = null; q._st = 'idle'; }
+    for (const q of s.parts) if (q.type === 'filt' && q.claw === p.id) delete q.claw;
     if (p.type === 'box') for (const it of s.items.filter(i => i.box === p.id)) {
       // 箱子拆掉：裡面的東西散出來掉下去
       const G = sim.boxGeo(p, 0); delete it.box; delete it.bt;
@@ -2059,6 +2682,7 @@
     }
     for (const q of s.parts) if (q.type === 'boost' && q.lift && (q.lift === p.id || liftsGone.some(l => l.id === q.lift))) delete q.lift;
     for (const q of s.parts) if (q.type === 'boost' && q.gen === p.id) delete q.gen;
+    for (const q of s.parts) if (q.type === 'boost' && q.claw === p.id) delete q.claw;
     for (const q of s.parts) if (q.type === 'button' && q.host === p.id) delete q.host;
     for (const q of s.parts) if (q.type === 'monitor' && q.link === p.id) q.link = null;
     for (const q of s.parts) if (q.type === 'monitor' && q.det === p.id) delete q.det;
@@ -2200,7 +2824,7 @@
     S.born[p.id] = performance.now(); S.sel = { kind: 'part', id: p.id }; setLiftPick(null); store.dirty();
     fire('part:new', { type: 'lift' }); say(`${pname(p)}：往上送。可以左右拖、拖兩邊調寬度、換方向（R）`);
   }
-  // 暫存箱放出最早放進去的那一個（先進先出）
+  // 箱子放出最早放進去的那一個（先進先出）
   function boxRelease(p) {
     const s = st(), f = boxFilter(p), all = s.items.filter(i => i.box === p.id).sort((a, b) => a.bt - b.bt);
     // 有篩選器：跳過「不輸出」的，第一個有出口的東西出去
@@ -2216,14 +2840,15 @@
     return true;
   }
   function tickBoxes(now) {
-    // 疊在派發點上的暫存箱：有東西就自動一個一個放出去
+    // 疊在派發點上的箱子：有東西就自動一個一個放出去
     const s = st();
-    for (const p of s.parts) if (p.type === 'box' && (p._drain || sim.boxOutlet(s, p) || boxFilter(p)) && now - (p._dt || 0) > 380) { p._dt = now; if (!boxRelease(p)) p._drain = false; }
+    for (const p of s.parts) if (p.type === 'box' && (p._drain || boxOpen(p)) && now - (p._dt || 0) > 380) { p._dt = now; if (!boxRelease(p)) p._drain = false; }
   }
   function tickLifts() {
     syncAttached();
     for (const b of st().parts) if (b.type === 'button' && b.host) { const h = sim.byId(st(), b.host), P = h && btnSlot(h); if (P && (P.x !== b.x || P.y !== b.y)) { b.x = P.x; b.y = P.y; store.dirty(); } }
     for (const b of st().parts) if (b.type === 'boost' && b.gen) { const g = sim.byId(st(), b.gen), P = g && genBoostPos(g); if (P && (P.x !== b.x || P.y !== b.y)) { b.x = P.x; b.y = P.y; store.dirty(); } }
+    for (const b of st().parts) if (b.type === 'boost' && b.claw) { const c = sim.byId(st(), b.claw); if (!c || !c.rail) { delete b.claw; continue; } const P = clawBoostPos(c); if (P.x !== b.x || P.y !== b.y) { b.x = P.x; b.y = P.y; } }
     for (const b of st().parts) if (b.type === 'boost' && b.lift) { const e = sim.byId(st(), b.lift), P = e && liftBoostPos(e); if (P && (P.x !== b.x || P.y !== b.y)) { b.x = P.x; b.y = P.y; store.dirty(); } }
     for (const p of st().parts) if (p.type === 'lift') { const ox = p.x, ow = p.w, oy = p.y; clampLift(p); if (p.x !== ox || p.w !== ow || p.y !== oy) store.dirty(); }
   }
@@ -2243,9 +2868,15 @@
     if (p.type === 'det') { const n = detLen(p); return p.rot ? { x0: p.x, x1: p.x, y0: p.y, y1: p.y + n - 1 } : { x0: p.x, x1: p.x + n - 1, y0: p.y, y1: p.y }; }
     if (p.type === 'stand') return { x0: p.x, x1: p.x + STAND_W - 1, y0: p.y, y1: standFoot(p) };
     if (p.type === 'filt') return { x0: p.x, x1: p.x + FILT_W - 1, y0: p.y, y1: p.y };
+    if (p.type === 'rail') return { x0: p.x, x1: p.x + p.w - 1, y0: p.y, y1: p.y };
+    if (p.type === 'pad') return { x0: p.x, x1: p.x + PAD_W - 1, y0: p.y, y1: p.y };
+    if (p.type === 'beacon') return { x0: p.x + 1, x1: p.x + BC_W - 2, y0: p.y + 1, y1: p.y + BC_H - 1 };
+    if (p.type === 'comb') return { x0: p.x, x1: p.x + CB_W - 1, y0: p.y, y1: p.y + CB_H - 1 };
+    if (p.type === 'frame') return { x0: p.x, x1: p.x + FR_W - 1, y0: p.y, y1: p.y + FR_H - 1 };
+    if (p.type === 'claw') return { x0: clawX(p), x1: clawX(p) + CLAW_W - 1, y0: p.y, y1: p.y + 1 + clawL(p) };
     if (p.type === 'charger') return { x0: p.x, x1: p.x + CH_W - 1, y0: p.y, y1: p.y + CH_H };
     if (p.type === 'clock') return { x0: p.x, x1: p.x + CLK_W - 1, y0: p.y, y1: p.y + CLK_H - 1 };
-    if (p.type === 'text') { const z = textSize(p); return { x0: p.x, x1: p.x + z.w - 1, y0: p.y, y1: p.y + z.h - 1 }; }
+    if (p.type === 'text') { const z = textSize(p), f = p.frame ? 1 : 0; return { x0: p.x - 2 * f, x1: p.x + z.w - 1 + 2 * f, y0: p.y - f, y1: p.y + z.h - 1 + f }; }
     if (p.type === 'outlet') { const b = bbox(p); return { x0: b.x0, x1: b.x1, y0: p.y, y1: p.y + 1 }; }
     if (p.type === 'catapult') { const b = bbox(p), C = sim.portalCenter(s, p, null), cy = Math.floor(C.y); return { x0: b.x0, x1: b.x1, y0: p.role === 'L' && C.G ? cy - 2 : cy - 1, y1: p.role === 'L' && !C.G ? cy + 2 : cy }; }
     if (p.type === 'portal') { const b = bbox(p); return { x0: b.x0, x1: b.x1, y0: b.y - 1, y1: b.y + 1 }; }
@@ -2258,7 +2889,7 @@
     if (ids.length === 1) S.sel = { kind: 'part', id: ids[0] };
     else if (ids.length) { S.multi = new Set(ids); fire('ui:menu'); say(`選了 ${ids.length} 個零件：拖其中一個整組移動，Ctrl+C 複製、Delete 刪除`); }
   }
-  // 整組要一起動的零件：框到的、轉軸底下的馬達、馬達底下的加速器、派發點上的暫存箱
+  // 整組要一起動的零件：框到的、轉軸底下的馬達、馬達底下的加速模塊、派發點上的箱子
   function groupMembers() {
     const s = st(), set = new Set();
     for (const id of S.multi) { const p = sim.byId(s, id); if (!p || p.type === 'belt') continue; set.add(p); for (const a of attachments(p)) set.add(a.q); }
@@ -2296,6 +2927,7 @@
       if (q.type === 'clock') { q.link = null; q.state = 'idle'; q.endAt = null; q.remain = q.dur; }
       if (q.type === 'boost' && q.lift && !has(q.lift)) delete q.lift;
       if (q.type === 'boost' && q.gen && !has(q.gen)) delete q.gen;
+      if (q.type === 'boost' && q.claw && !has(q.claw)) delete q.claw;
       if (q.type === 'button' && q.host && !has(q.host)) delete q.host;
       // 貼在沒複製到的輸送帶上：改成憑空放在原本的位置
       if ((q.type === 'portal' || q.type === 'catapult') && q.belt && !has(q.belt)) { const C = sim.portalCenter(s, p, null); q.x = Math.floor(C.x); q.y = Math.floor(C.y); delete q.belt; delete q.f; }
@@ -2324,10 +2956,14 @@
       if (q.belt) q.belt = map.get(q.belt);
       if (q.lift) q.lift = map.get(q.lift);
       if (q.gen) q.gen = map.get(q.gen);
+      if (q.type === 'boost' && q.claw) { q.claw = map.get(q.claw); if (!q.claw) delete q.claw; }
+      if (q.type === 'pad' && q.belt) { q.belt = map.get(q.belt); if (!q.belt) delete q.belt; }
       if (q.host) q.host = map.get(q.host);
       if (q.type === 'monitor' && q.link) q.link = map.get(q.link) || q.link;
       if (q.type === 'monitor' && q.det) { q.det = map.get(q.det); if (!q.det) delete q.det; }
       if (q.type === 'filt' && q.box) { q.box = map.get(q.box); if (!q.box) delete q.box; }
+      if (q.type === 'filt' && q.claw) { q.claw = map.get(q.claw); if (!q.claw) delete q.claw; }
+      if (q.type === 'claw') { if (q.rail) { q.rail = map.get(q.rail); if (!q.rail) delete q.rail; } q._cx = q.x; q._L = 1; q._st = 'idle'; q._it = null; q._rx = null; }
       if (q.type === 'text' && q.mon) { q.mon = map.get(q.mon); if (!q.mon) attachText(q, null); }
       if (q.type === 'outlet') { const used = new Set(s.parts.filter(o => o.type === 'outlet' && o !== q).map(o => o.label)); if (used.has(q.label)) q.label = [...'ABCDEFGHJKLMNPRSTUVXYZ'].find(c => !used.has(c)) || 'Z'; }
       if (q.type !== 'belt' && 'x' in q && !(q.belt && (q.type === 'portal' || q.type === 'catapult'))) { q.x += dx; if (q.type !== 'lift') q.y += dy; }
@@ -2351,7 +2987,8 @@
   function hitTest(e, c) {
     const s = st(), px = e.clientX, py = e.clientY, gm = geoMap();
     for (let n = s.items.length - 1; n >= 0; n--) {
-      const it = s.items[n]; if (it.wait > 0 || it.box) continue;
+      const it = s.items[n]; if (it.wait > 0 || it.box || it.beacon || it.comb) continue;
+      if (it.kind === 'cube') { const B = sim.body(it, gm.m); if (px >= sx(B.x0) && px <= sx(B.x1) && py >= sy(B.y0) && py <= sy(B.y1)) return { kind: 'item', it }; continue; }
       const G = itemGeo(it, gm.m);
       if (it.kind === 'battery') { if (segDist(px, py, G.ax, G.ay, G.ax + G.nx * 13 * S.cw, G.ay + G.ny * 13 * S.cw) < S.chh * 0.7) return { kind: 'item', it }; }
       else if (it.kind === 'rock') { const half = 2.6 * S.cw, cx = G.ax + G.nx * 0.5 * S.chh, cy = G.ay + G.ny * 0.5 * S.chh; if (segDist(px, py, cx - G.tx * half, cy - G.ty * half, cx + G.tx * half, cy + G.ty * half) < S.chh * 0.7) return { kind: 'item', it }; }
@@ -2363,6 +3000,11 @@
     for (const q of P) if (q.type === 'fx' && ix >= q.x && ix < q.x + FX_W && iy >= q.y && iy <= q.y + 1) return { kind: 'part', p: q };
     for (const q of P) if (q.type === 'monitor' && ix >= q.x && ix < q.x + MON_W && iy >= q.y && iy <= q.y + 2) return { kind: 'part', p: q };
     for (const q of P) if (q.type === 'filt' && iy === q.y && ix >= q.x - 1 && ix <= q.x + FILT_W) return { kind: 'part', p: q };
+    for (const q of P) if (q.type === 'claw') { const r = partRect(q); if (ix >= r.x0 && ix <= r.x1 && iy >= r.y0 && iy <= r.y1) return { kind: 'part', p: q }; }
+    for (const q of P) if (q.type === 'rail' && railHit(q, c)) return { kind: 'part', p: q };
+    for (const q of P) if (q.type === 'comb' || q.type === 'frame') { const r = partRect(q); if (ix >= r.x0 && ix <= r.x1 && iy >= r.y0 && iy <= r.y1) return { kind: 'part', p: q }; }
+    for (const q of P) if (q.type === 'beacon') { const r = partRect(q); if (ix >= r.x0 && ix <= r.x1 && iy >= r.y0 && iy <= r.y1) return { kind: 'part', p: q }; }
+    for (const q of P) if (q.type === 'pad' && iy === q.y && ix >= q.x && ix < q.x + PAD_W) return { kind: 'part', p: q };
     for (const q of P) if (q.type === 'stand') { const r = partRect(q); if (ix >= r.x0 && ix <= r.x1 && iy >= r.y0 && iy <= r.y1) return { kind: 'part', p: q }; }
     for (const q of P) if (q.type === 'det') { const r = partRect(q); if (ix >= r.x0 && ix <= r.x1 && iy >= r.y0 && iy <= r.y1) return { kind: 'part', p: q }; }
     for (const m of P) if (m.type === 'motor' && iy === m.y && ix >= m.x - 1 && ix <= m.x + 1) return { kind: 'part', p: m };
@@ -2390,11 +3032,11 @@
   function hover(e, c) {
     const h = hitTest(e, c), id = h ? (h.kind === 'item' ? h.it.id : h.p.id) : null;
     if (id !== S.hover) { S.hover = id; S.hoverT0 = performance.now(); S.hx = c.x - 0.5; S.hy = c.y - 0.5; }
-    stage.style.cursor = S.link || S.linkMode || S.aim ? 'crosshair' : aimHandleAt(c) ? 'move' : h && h.kind === 'part' && liftEdge(h.p, c) ? 'ew-resize' : h && h.kind === 'part' && detEdge(h.p, c) ? (h.p.rot ? 'ns-resize' : 'ew-resize') : h && h.kind === 'part' && standEdge(h.p, c) ? 'ns-resize' : h ? 'grab' : 'default';
+    stage.style.cursor = S.link || S.linkMode || S.aim || S.clawPick ? 'crosshair' : aimHandleAt(c) ? 'move' : clawMarkAt(c) ? 'ew-resize' : h && h.kind === 'part' && liftEdge(h.p, c) ? 'ew-resize' : h && h.kind === 'part' && detEdge(h.p, c) ? (h.p.rot ? 'ns-resize' : 'ew-resize') : h && h.kind === 'part' && standEdge(h.p, c) ? 'ns-resize' : h && h.kind === 'part' && railEdge(h.p, c) ? 'ew-resize' : h ? 'grab' : 'default';
   }
   function attachments(p) {
     const s = st(), out = [];
-    const under = m => s.parts.find(q => q.type === 'boost' && !q.lift && !q.gen && q.x === m.x && q.y === m.y + 1);
+    const under = m => s.parts.find(q => q.type === 'boost' && !q.lift && !q.gen && !q.claw && q.x === m.x && q.y === m.y + 1);
     if (p.type === 'gen') { const b = genBoost(p); if (b) out.push({ q: b, ox: b.x, oy: b.y }); }
     if (p.type === 'rocket' || p.type === 'fx') { const b = btnIn(p); if (b) out.push({ q: b, ox: b.x, oy: b.y }); }
     if (p.type === 'monitor') for (const t of progOf(p)) out.push({ q: t, ox: t.x, oy: t.y });
@@ -2417,15 +3059,21 @@
     if (S.liftPick) { if (h && h.kind === 'part' && h.p.type === 'belt') liftPickBelt(h.p); else say('要點輸送帶（Esc 取消）', 'warn'); S.drag = null; return; }
     if (S.aim) { const rp = sim.byId(st(), S.aim.id); S.aim = null; if (rp) setAim(rp, c); S.drag = null; return; }
     { const rp = aimHandleAt(c); if (rp) { S.drag = { kind: 'aim', p: rp, c0: c, moved: false }; return; } }
+    { const mk = clawMarkAt(c); if (mk) { S.drag = { kind: 'clawmk', p: mk.p, which: mk.which, c0: c, moved: false }; return; } }
     // 拖整組：按在已框選的零件上
     if (S.multi && h && h.kind === 'part' && S.multi.has(h.p.id)) { S.drag = groupDrag(c, h.p); return; }
     S.multi = null;
     const linking = e.shiftKey || S.linkMode;
+    if (S.clawPick) {
+      const p = sim.byId(st(), S.clawPick.id), R = p && railOf(p), w = S.clawPick.which; S.clawPick = null; S.drag = null;
+      if (p && R) { if (!setClawMark(p, w, c.x) && Math.abs(Math.round(c.x - 1.5) - p[w === 'a' ? 'b' : 'a']) < 2) { say('夾和放不能在同一個位置', 'warn'); S.sel = { kind: 'part', id: p.id }; return; } fire('ui:toggle', { on: true }); say(`${pname(p)}：${w === 'a' ? '在這裡夾' : '在這裡放'}`); S.sel = { kind: 'part', id: p.id }; }
+      return;
+    }
     const mFrom = S.linkMode && S.link && sim.byId(st(), S.link.from);
     if (mFrom && mFrom.type === 'monitor' && !e.shiftKey) {
       const tgt = h && h.kind === 'part' && WHEN[h.p.type] ? h.p : (slotBatteryAt(c) || {}).c;
       if (tgt) { bindMonitor(mFrom, tgt); setLinkMode(false); S.drag = null; return; }
-      if (h && !(h.kind === 'part' && h.p === mFrom)) { say('要點充電座、暫存箱、時鐘、篩選器、派發點或展示架（Esc 取消）', 'warn'); S.drag = null; return; }
+      if (h && !(h.kind === 'part' && h.p === mFrom)) { say('要點充電座、箱子、時鐘、篩選器、派發點、展示架、夾子、夾取平臺、成就燈塔、電池組合器或脈波框架（Esc 取消）', 'warn'); S.drag = null; return; }
     }
     if (linking && h && h.kind === 'part' && h.p.type === 'axle') {
       if (S.link && (sim.byId(st(), S.link.from) || {}).type !== 'axle') S.link = null;   // 從時鐘拉出來的線不能接轉軸
@@ -2450,6 +3098,7 @@
     const edge = liftEdge(h.p, c);
     if (edge) { S.drag = { kind: 'liftw', p: h.p, side: edge, ox: h.p.x, ow: h.p.w, c0: c, moved: false }; return; }
     const dEdge = detEdge(h.p, c);
+    { const re = railEdge(h.p, c); if (re) { S.drag = { kind: 'railw', p: h.p, side: re, x0: h.p.x, w0: h.p.w, c0: c, moved: false }; return; } }
     if (standEdge(h.p, c)) { S.drag = { kind: 'standh', p: h.p, f: standFoot(h.p), c0: c, moved: false }; return; }
     if (dEdge) { S.drag = { kind: 'detw', p: h.p, side: dEdge, ox: h.p.x, oy: h.p.y, on: detLen(h.p), c0: c, moved: false }; return; }
     S.drag = { kind: 'part', det0: h.p.det, mon0: h.p.mon, p: h.p, offX: c.x - (h.p.x ?? 0), offY: c.y - (h.p.y ?? 0), ox: h.p.x, oy: h.p.y, attach: attachments(h.p), c0: c, moved: false };
@@ -2468,7 +3117,7 @@
     if (d.kind === 'none') return;
     if (!d.moved && Math.hypot(c.x - d.c0.x, (c.y - d.c0.y) * 1.6) < 0.6) return;
     if (!d.moved) {
-      d.moved = true; stage.style.cursor = d.kind === 'link' ? 'crosshair' : d.kind === 'liftw' ? 'ew-resize' : d.kind === 'detw' ? (d.p.rot ? 'ns-resize' : 'ew-resize') : d.kind === 'standh' ? 'ns-resize' : 'grabbing';
+      d.moved = true; stage.style.cursor = d.kind === 'link' ? 'crosshair' : d.kind === 'liftw' ? 'ew-resize' : d.kind === 'detw' ? (d.p.rot ? 'ns-resize' : 'ew-resize') : d.kind === 'standh' ? 'ns-resize' : d.kind === 'railw' || d.kind === 'clawmk' ? 'ew-resize' : 'grabbing';
       if (d.kind === 'item') { if (S.hover !== d.it.id) { S.hover = d.it.id; S.hoverT0 = performance.now(); } } else S.hover = null;
       if (d.kind === 'item' || (d.kind === 'part' && d.p.type !== 'belt')) fire(d.kind + ':pick');
     }
@@ -2477,7 +3126,7 @@
     if (d.kind === 'aim') { setAim(d.p, c, true); return; }
     if (d.kind === 'group') { moveGroup(d, c); return; }
     if (d.kind === 'item') {
-      const it = d.it; it._held = true; it.belt = null; it.s = null; it.vx = it.vy = 0; delete it.stand;
+      const it = d.it; it._held = true; it.belt = null; it.s = null; it.vx = it.vy = 0; delete it.stand; delete it.frame; if (it.claw) { const cl = sim.byId(st(), it.claw); if (cl) cl._it = null; delete it.claw; }
       it.x = clamp(c.x - d.offX, 0, g.cols); it.y = clamp(c.y - d.offY, 0, g.rows - 3);
       d.hist.push({ t: performance.now(), x: it.x, y: it.y }); if (d.hist.length > 6) d.hist.shift();
     } else if (d.kind === 'liftw') {
@@ -2487,6 +3136,13 @@
       if (d.side === 'l') { const nx = clamp(cx, sp.min, R - 2); p.x = nx; p.w = R - nx + 1; }
       else { const nr = clamp(cx, d.ox + 2, sp.max); p.x = d.ox; p.w = nr - d.ox + 1; }
       clampLift(p); store.dirty();
+    } else if (d.kind === 'clawmk') {
+      setClawMark(d.p, d.which, c.x);
+    } else if (d.kind === 'railw') {
+      const p = d.p, x = Math.round(c.x - 0.5), cols = st().grid.cols;
+      if (d.side === 'r') p.w = clamp(x - p.x + 1, RAIL_MIN, Math.min(RAIL_MAX, cols - p.x));
+      else { const r = d.x0 + d.w0 - 1, nx = clamp(x, Math.max(0, r - RAIL_MAX + 1), r - RAIL_MIN + 1); p.x = nx; p.w = r - nx + 1; }
+      store.dirty();
     } else if (d.kind === 'standh') {
       const p = d.p, y = Math.round(c.y - 0.5); p.h = clamp(d.f - y - 1, 0, STAND_HMAX); p.y = d.f - p.h - 1; clampPart(p); store.dirty();
     } else if (d.kind === 'detw') {
@@ -2515,7 +3171,7 @@
       else if (n) say(`旁邊的文字變成${pname(p)}的程式`);
     }
     if (p.type === 'text' && p.mon && p.mon !== mon0) { const P = parseProg(p.text).filter(r => r.kind === 'rule').length; say(`文字接上${pname(sim.byId(st(), p.mon))}，變成它的程式${P ? `（${P} 條規則）` : '：在選取後的面板點「程式寫法」看怎麼寫'}`); }
-    if (p.type === 'det' && !detMon(p)) say('通量檢測機：把監測器拖到它上面接起來，東西穿過去就會送訊號');
+    if (p.type === 'det' && !detMon(p)) say('通量偵測模塊：把監測器拖到它上面接起來，東西穿過去就會送訊號');
   }
   function pointerUp(e) {
     const d = S.drag; S.drag = null; stage.style.cursor = 'default';
@@ -2547,10 +3203,12 @@
     }
     const p = d.p;
     // 按鈕：點一下就是按下去；拖完不選取（刪除用右鍵）
-    if (p.type === 'button') { if (d.moved) { S.sel = null; fire('part:drop', { p }); } else pressButton(p); return; }
+    if (p.type === 'button') { if (d.moved) { S.sel = null; fire('part:drop', { p }); snapCheck(p); } else pressButton(p); return; }
     if (d.kind === 'detw') { S.sel = { kind: 'part', id: p.id }; if (d.moved) say(`${pname(p)} 長 ${detLen(p)}`); return; }
     if (d.kind === 'standh') { S.sel = { kind: 'part', id: p.id }; if (d.moved) say(`${pname(p)} 高 ${standH(p)}`); return; }
-    if (d.moved) { S.sel = { kind: 'part', id: p.id }; if (p.type !== 'belt') { fire('part:drop', { p }); dropHints(p, d.det0, d.mon0); } return; }
+    if (d.kind === 'clawmk') { S.sel = { kind: 'part', id: p.id }; if (d.moved) say(`${pname(p)}：${d.which === 'a' ? '夾的位置' : '放的位置'}改好了`); return; }
+    if (d.kind === 'railw') { S.sel = { kind: 'part', id: p.id }; if (d.moved) say(`${pname(p)} 長 ${p.w}`); return; }
+    if (d.moved) { S.sel = { kind: 'part', id: p.id }; if (p.type !== 'belt') { fire('part:drop', { p }); dropHints(p, d.det0, d.mon0); snapCheck(p); } return; }
     if (p.type === 'text' && S.sel && S.sel.id === p.id) { editText(p); return; }
     S.sel = { kind: 'part', id: p.id };
     if (p.type === 'motor') setDir(p, p.dir === 0 ? 1 : p.dir === 1 ? -1 : 0);
@@ -2653,9 +3311,127 @@
   }
   function placeEnd() {
     const P = S.placing; S.placing = null; if (!P) return; P.btn.classList.remove('on');
-    if (P.moved && P.part) { addPart(P.part); fire('part:new', { type: P.part.type }); }
+    if (P.moved && P.part) { const sp = spotsFor(P.part).some(x => spotOn(P.part, x)); addPart(P.part); fire('part:new', { type: P.part.type }); if (sp) snapCheck(P.part); }
     else if (!P.moved) say('按住拖到場景上放下');
   }
+
+  /* ---------- 拖零件時：能接上的位置畫虛線框，會接上的那個變綠；放下接上了有一聲 ---------- */
+  function spotsFor(p) {
+    const s = st(), out = [], R = (x0, x1, y0, y1, o) => out.push({ r: { x0, x1, y0, y1 }, ...o }), t = p.type;
+    if (t === 'motor') for (const a of s.parts) if (a.type === 'axle') { const o = sim.partAt(s, 'motor', a.x, a.y + 1); if (!o || o === p) R(a.x - 1, a.x + 1, a.y + 1, a.y + 1, { px: a.x, py: a.y + 1 }); }
+    if (t === 'boost') {
+      const free = f => !s.parts.some(q => q.type === 'boost' && q !== p && f(q));
+      for (const m of s.parts) if (m.type === 'motor' && free(q => !q.lift && !q.gen && !q.claw && q.x === m.x && q.y === m.y + 1)) R(m.x, m.x, m.y + 1, m.y + 1, { px: m.x, py: m.y + 1 });
+      for (const e of s.parts) if (e.type === 'lift' && free(q => q.lift === e.id)) { const P = liftBoostPos(e); if (P) R(P.x, P.x, P.y, P.y, { px: P.x, py: P.y }); }
+      for (const g of s.parts) if (g.type === 'gen' && free(q => q.gen === g.id)) { const P = genBoostPos(g); R(P.x, P.x, P.y, P.y, { px: P.x, py: P.y }); }
+      for (const c of s.parts) if (c.type === 'claw' && c.rail && free(q => q.claw === c.id)) { const P = clawBoostPos(c); R(P.x - 1, P.x + 2, P.y, P.y, { px: P.x, py: P.y }); }
+    }
+    if (t === 'box') for (const o of s.parts) if (o.type === 'outlet' && !s.parts.some(b => b.type === 'box' && b !== p && sim.boxOutlet(s, b) === o)) R(o.x, o.x + 4, o.y - 1, o.y - 1, { px: o.x + 2, py: o.y - 1 });
+    if (t === 'button') for (const h of s.parts) { const P = btnSlot(h); if (P && !s.parts.some(q => q.type === 'button' && q !== p && q.host === h.id)) R(P.x, P.x, P.y, P.y, { px: P.x, py: P.y }); }
+    if (t === 'monitor') for (const d of s.parts) if (d.type === 'det') { const m = detMon(d); if (!m || m === p) { const P = detSlot(d); R(P.x, P.x + MON_W - 1, P.y, P.y + 2, { px: P.x, py: P.y }); } }
+    if (t === 'filt') for (const b of s.parts) if (b.type === 'box' && !sim.boxOutlet(s, b) && !s.parts.some(q => q.type === 'filt' && q !== p && q.box === b.id)) { const P = filtSlot(b); R(P.x, P.x + FILT_W - 1, P.y, P.y, { px: P.x, py: P.y }); }
+    if (t === 'stand') for (const q of s.parts) if (q.type === 'stand' && q !== p) {
+      const f = standFoot(q);
+      for (const nx of [q.x + STAND_W, q.x - STAND_W]) if (!s.parts.some(o => o.type === 'stand' && o !== p && o !== q && o.x === nx && standFoot(o) === f)) { const y = f - standH(p) - 1; R(nx, nx + STAND_W - 1, y, f, { px: nx, py: y }); }
+    }
+    if (t === 'pad') for (const b of s.parts) if (b.type === 'belt') { const G = sim.geo(s, b, null); if (G && Math.abs(G.x1 - G.x0) >= 0.3) out.push({ G, belt: b.id, r: { x0: Math.min(G.x0, G.x1), x1: Math.max(G.x0, G.x1), y0: Math.min(G.y0, G.y1), y1: Math.max(G.y0, G.y1) + 1 } }); }
+    if (t === 'claw') for (const R of s.parts) if (R.type === 'rail') out.push({ r: { x0: R.x, x1: R.x + R.w - 1, y0: R.y, y1: R.y }, rail: R.id });
+    if (t === 'filt') for (const c of s.parts) if (c.type === 'claw' && c.rail && !s.parts.some(q => q.type === 'filt' && q !== p && q.claw === c.id)) { const x = clawX(c) - 1; R(x, x + FILT_W - 1, c.y - 1, c.y - 1, { px: x, py: c.y - 1 }); }
+    if (t === 'text') for (const m of s.parts) if (m.type === 'monitor') { const r = partRect(m); R(r.x0 - 2, r.x1 + 2, r.y0 - 1, r.y1 + 1, { mon: m.id }); }
+    if (t === 'portal' || t === 'catapult') for (const b of s.parts) if (b.type === 'belt') { const G = sim.geo(s, b, null); if (G) out.push({ G, belt: b.id, r: { x0: Math.min(G.x0, G.x1), x1: Math.max(G.x0, G.x1), y0: Math.min(G.y0, G.y1) - 1, y1: Math.max(G.y0, G.y1) } }); }
+    return out;
+  }
+  const spotOn = (p, sp) => (sp.rail ? p.rail === sp.rail : sp.belt ? p.belt === sp.belt : sp.mon ? p.mon === sp.mon : p.x === sp.px && p.y === sp.py);
+  // 拿著電池：空的展示架插座
+  function itemSpots(it) {
+    if (it.kind !== 'battery') return [];
+    return st().parts.filter(q => q.type === 'stand' && !standItem(q)).map(q => ({ r: { x0: q.x, x1: q.x + STAND_W - 1, y0: q.y, y1: q.y }, cx: q.x + 2.5 }));
+  }
+  function spotFrame(r, tone, k, strong) {
+    const L = Math.floor(r.x0) - 1, Rr = Math.ceil(r.x1) + 1, T = Math.floor(r.y0) - 1, B = Math.ceil(r.y1) + 1;
+    for (let x = L; x <= Rr; x++) {
+      const end = x === L || x === Rr;
+      if (end || strong || (x - L) % 2 === 0) { put(x, T, end ? '+' : strong ? '-' : '·', tone, k, 1, false); put(x, B, end ? '+' : strong ? '-' : '·', tone, k, 1, false); }
+    }
+    for (let y = T + 1; y < B; y++) if (strong || (y - T) % 2 === 1) { put(L, y, strong ? '|' : ':', tone, k, 1, false); put(Rr, y, strong ? '|' : ':', tone, k, 1, false); }
+  }
+  function beltDots(G, tone, k, mark) {
+    const n = Math.max(2, Math.round(Math.hypot(G.x1 - G.x0, G.y1 - G.y0) / 2));
+    for (let i = 1; i < n; i++) { const f = i / n; put(Math.round(G.x0 + (G.x1 - G.x0) * f - 0.5), Math.round(G.y0 + (G.y1 - G.y0) * f - 0.5) - 1, mark, tone, k, 1, false); }
+  }
+  function dragSubject() {
+    if (S.placing && S.placing.part) return S.placing.part;
+    const d = S.drag; return d && d.kind === 'part' && d.moved && d.p.type !== 'belt' ? d.p : null;
+  }
+  function drawSpots(now) {
+    const pulse = reduced ? 0.55 : 0.42 + 0.22 * Math.sin(now / 240);
+    const p = dragSubject(), d = S.drag;
+    let sps = [], on = () => false;
+    if (p) { sps = spotsFor(p); on = sp => spotOn(p, sp); }
+    else if (d && d.kind === 'item' && d.moved) { const it = d.it; sps = itemSpots(it); on = sp => Math.abs(it.x - sp.cx) < 2.2 && it.y >= sp.r.y0 - 1.2 && it.y <= sp.r.y0 + 1.6; }
+    for (const sp of sps) {
+      const a = on(sp);
+      if (sp.G) beltDots(sp.G, a ? 'green' : 'blue', a ? 0.95 : pulse, a ? '+' : '·');
+      else spotFrame(sp.r, a ? 'green' : 'blue', a ? 0.95 : pulse, a);
+    }
+    // 剛接上：綠框閃一下
+    const f = S.snapFx; if (f) {
+      const q = now - f.t; if (q > 480) S.snapFx = null;
+      else if (reduced || Math.floor(q / 80) % 2 === 0) { if (f.G) beltDots(f.G, 'green', 1, '+'); else spotFrame(f.r, 'green', 1, true); }
+    }
+  }
+  function snapCheck(p) {
+    const sp = spotsFor(p).find(x => spotOn(p, x)); if (!sp) return;
+    S.snapFx = { r: sp.r, G: sp.G, t: performance.now() };
+    setTimeout(() => fire('part:snap', { p }), 70);
+  }
+
+  /* ---------- 工具列：滑鼠停在按鈕上，右邊出現框起來的預覽 ---------- */
+  const TOOL_TIP = {
+    axle: '輸送帶的端點：Shift 加點兩個轉軸連成輸送帶', motor: '貼在轉軸正下方，讓輸送帶轉起來', portal: '藍色進、橘色出；靠近輸送帶會貼上去',
+    lift: '點兩條上下重疊的輸送帶，把東西送上送下', catapult: '東西掉進杯子就飛到黃色落點；可以貼在輸送帶上',
+    boost: '貼在馬達、升降機或生成器下面，或放在夾子上面，速度變快', button: '放在火箭炮或效果生成器的中間，按一下觸發', monitor: '接在通量偵測模塊上，或看著充電座、箱子等，送訊號給貼著它的零件',
+    det: '東西穿過去就偵測到；上面接監測器', filt: '裝在箱子正下方照種類分邊輸出，或裝在夾子上決定夾什麼', outlet: '任務電池從這裡出發', charger: '電池放上來充電，一格一個子任務',
+    box: '暫存東西；疊在派發點上會自己放出去', stand: '電池插在上面展示；並排會拼起來，可以調高度', clock: '倒數計時，或連到電池上計時', gen: '一直生成石頭或假能量塊',
+    rocket: '中間放按鈕，或貼著監測器，發射', fx: '按按鈕或收到訊號就放煙花或音效', text: '寫字；貼著監測器變成程式或顯示板', rock: '測試用的石頭',
+    fbat: '測試用的電池，吃假能量塊', rail: '夾子的軌道；拖兩端調長度', pad: '貼在輸送帶上，東西會停在上面等夾子夾走，後面的排隊', comb: '已完成的電池碰到就插進去，湊滿 5 個合成脈波方塊', frame: '放進脈波方塊，能量用完前一直發出脈波', beacon: '電池碰到就裝上、燈塔亮起來，電慢慢用完；沒電時可以送訊號叫夾子來換', claw: '放在平臺上，在設定的位置夾起東西、搬到另一個位置放下；可以從箱子裡夾', fe: '餵給充電座上的假電池',
+  };
+  const LIFT_PV = [['  ====', 'text'], ['  [^]', 'gold'], ['  [^]', 'gold'], ['====', 'text']];
+  function previewHTML(type) {
+    const esc = c => (c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '&' ? '&amp;' : c);
+    if (type === 'lift') return LIFT_PV.map(([t, tone]) => `<span style="color:${col(tone, 0.9)}">${[...t].map(esc).join('')}</span>`).join('\n');
+    let L;
+    try { const p = { ...(template(type) || { type }), id: '__tp', x: 4, y: 4, ...(type === 'text' ? { text: '寫點什麼' } : {}) }; L = partCells(p, performance.now(), null); }
+    catch (_) { L = null; }
+    if (!L || !L.length) return '';
+    const x0 = Math.min(...L.map(c => c.x)), y0 = Math.min(...L.map(c => c.y));
+    const W = Math.max(...L.map(c => c.x + (c.w || 1))) - x0, H = Math.max(...L.map(c => c.y)) - y0 + 1;
+    if (W > 60 || H > 24) return '';
+    const G = Array.from({ length: H }, () => Array(W).fill(null));
+    for (const c of L) { const x = c.x - x0, y = c.y - y0; if (G[y] && x >= 0 && x < W && c.ch && c.ch !== ' ') { G[y][x] = c; if ((c.w || 1) > 1 && x + 1 < W) G[y][x + 1] = 'skip'; } }
+    return G.map(row => row.map(c => (c === 'skip' ? '' : c ? `<span style="color:${col(c.tone || 'text', Math.max(0.55, c.k ?? 0.9))}">${esc(c.ch)}</span>` : ' ')).join('')).join('\n');
+  }
+  const tprev = $('tprev');
+  function showPreview(btn) {
+    if (S.placing || !tprev) return;
+    const type = btn.dataset.type, html = previewHTML(type);
+    tprev.querySelector('.tpg').innerHTML = html; tprev.querySelector('.tpg').hidden = !html;
+    const name = btn.textContent.trim();
+    tprev.querySelector('.tpd').textContent = TOOL_TIP[type] || '';
+    tprev.hidden = false;
+    const hd = tprev.querySelector('.tph');
+    if (reduced) hd.textContent = '預覽 · ' + name; else scramble(hd, '預覽 · ' + name, { dur: 260 });
+    const b = btn.getBoundingClientRect(), w = tprev.offsetWidth, h = tprev.offsetHeight;
+    tprev.style.left = Math.min(innerWidth - w - 8, b.right + 18) + 'px';
+    tprev.style.top = clamp(b.top + b.height / 2 - h / 2, 8, innerHeight - h - 8) + 'px';
+  }
+  const hidePreview = () => { if (tprev) tprev.hidden = true; };
+  for (const btn of document.querySelectorAll('.tool')) {
+    btn.addEventListener('pointerenter', () => showPreview(btn));
+    btn.addEventListener('pointerleave', hidePreview);
+    btn.addEventListener('pointerdown', hidePreview);
+  }
+  for (const h of document.querySelectorAll('#bar .gh')) h.addEventListener('click', hidePreview);
 
   /* ---------- 檢視器（選中的東西） ---------- */
   function inspectorModel() {
@@ -2670,7 +3446,7 @@
       { const ft = store.task(it.task); if (ft && ft.fake) return { desc: `${ft.title} · ${store.level(ft) * 10}% · 測試用${ft.rust ? ' · 生鏽中' : ''}${it.stand ? ' · 插在展示架上' : ''}`, acts: [{ act: 'frust', label: '生鏽', on: !!ft.rust }, { act: 'drop', label: '刪除', cls: 'no' }] }; }
       const t = store.task(it.task), sb = store.sub(t, it.sub);
       const rs = rustOf(t) ? ` · 過期 ${Math.max(1, Math.floor((Date.now() - Date.parse(t.due)) / 3600e3))} 小時，生鏽中` : '';
-      return { desc: (it.kind === 'battery' ? `${t ? t.title : '?'} · ${store.level(t) * 10}%` : `${t ? t.title : '?'} · ${sb ? sb.title : '?'}`) + rs + (t && t.achievedAt ? ' · 已完成' : '') + (it.box ? ' · 在暫存箱裡' : it.stand ? ' · 插在展示架上' : ''), acts: [{ act: 'home', label: '收回' }] };
+      return { desc: (it.kind === 'battery' ? `${t ? t.title : '?'} · ${store.level(t) * 10}%` : `${t ? t.title : '?'} · ${sb ? sb.title : '?'}`) + rs + (t && t.achievedAt ? ' · 已完成' : '') + (it.box ? ' · 在箱子裡' : it.stand ? ' · 插在展示架上' : ''), acts: [{ act: 'home', label: '收回' }] };
     }
     const p = s.parts.find(q => q.id === sel.id);
     if (!p) { S.sel = null; return inspectorModel(); }
@@ -2687,10 +3463,48 @@
       return { desc: `派發點 ${p.label} · 出口${OUT_T[p.out || 'down']}${p.ach ? ` · 正在派出已完成的電池（還有 ${n} 顆）` : n ? ` · 倉庫裡有 ${n} 顆已完成的電池` : ''}`,
         acts: [{ act: 'rotout', label: '旋轉（R）' }, { act: 'oach', label: '已完成任務', on: !!p.ach }, del] };
     }
+    if (p.type === 'filt' && p.claw && sim.byId(s, p.claw)) {
+      const k = p.kind || 'battery';
+      return { desc: `${pname(p)} · 裝在${pname(sim.byId(s, p.claw))}上：只夾${(FILT_K.find(x => x[0] === k) || [0, '?'])[1]}`, acts: [...FILT_K.map(([id, n]) => ({ act: 'fk:' + id, label: n, on: k === id })), del] };
+    }
     if (p.type === 'filt') {
       const b = p.box && sim.byId(s, p.box), k = p.kind || 'battery', yes = p.yes || 'left', no = p.no || 'right';
-      return { desc: `${pname(p)} · ${b ? `裝在${pname(b)}下面，會自己一個一個分出去` : '還沒裝上（拖到暫存箱正下方）'} · ${(FILT_K.find(x => x[0] === k) || [0, '?'])[1]}：${FILT_OUT[yes]}，其他：${FILT_OUT[no]}`,
+      return { desc: `${pname(p)} · ${b ? `裝在${pname(b)}下面，會自己一個一個分出去` : '還沒裝上（拖到箱子正下方）'} · ${(FILT_K.find(x => x[0] === k) || [0, '?'])[1]}：${FILT_OUT[yes]}，其他：${FILT_OUT[no]}`,
         acts: [...FILT_K.map(([id, n]) => ({ act: 'fk:' + id, label: n, on: k === id })), ...Object.entries(FILT_OUT).map(([d, n]) => ({ act: 'fy:' + d, label: n, on: yes === d })), ...Object.entries(FILT_OUT).map(([d, n]) => ({ act: 'fn:' + d, label: n, on: no === d })), del] };
+    }
+    if (p.type === 'comb') {
+      const its = combItems(p).filter(Boolean), out = p.out || 'down';
+      return { desc: `${pname(p)} · ${its.length}/${CB_N} 個已完成的電池${p._fuse ? ' · 合成中…' : its.length ? '：' + its.map(i => short((store.task(i.task) || {}).title || '?', 8)).join('、') : ''} · 湊滿 ${CB_N} 個合成脈波方塊（用過的電池不能再用） · 出口${OUT_T[out]}`,
+        acts: [{ act: 'cbo:down', label: '下', on: out === 'down' }, { act: 'cbo:left', label: '左', on: out === 'left' }, { act: 'cbo:right', label: '右', on: out === 'right' }, ...(its.length && !p._fuse ? [{ act: 'cbx', label: '退出電池' }] : []), del] };
+    }
+    if (p.type === 'frame') {
+      const it = frameCube(p), pw = it ? powOf(it) : 0, rate = p.rate || 60;
+      return { desc: `${pname(p)} · ${it ? (pw > 0 ? `脈波中 · 還有 ${durText(pw * cubeDur(it, p))} · 方塊帶著 ${it.cube ? it.cube.n : 0} 個任務、${durLong(it.cube ? it.cube.ms : 0)}` : '方塊能量用完了：新的方塊碰到會換掉它，夾子也可以夾走') : '空的：把脈波方塊放進來就會開始'}`,
+        acts: [...FR_RATE.map(([r, l]) => ({ act: 'fr:' + r, label: l, on: rate === r })), { act: 'fo:left', label: '往左', on: p.out === 'left' }, { act: 'fo:right', label: '往右', on: p.out !== 'left' }, ...(it ? [{ act: 'frx', label: '退出方塊' }] : []), del] };
+    }
+    if (p.type === 'beacon') {
+      const it = beaconItem(p), t = it && store.task(it.task), pw = it ? powOf(it) : 0, dur = p.dur || 60;
+      return { desc: `${pname(p)} · ${it ? `${t ? t.title : '電池'} · 燈塔電量 ${Math.round(pw * 100)}% · ${pw > 0 ? '還能亮 ' + durText(pw * dur) : '沒電了：新的電池碰到會換掉它，夾子也可以夾走'}` : '空的：電池碰到燈塔就會自己裝上'} · 一顆滿的電池亮 ${durText(dur)}`,
+        acts: [...BC_DUR.map(d => ({ act: 'bd:' + d, label: durText(d), on: dur === d })), { act: 'bx:left', label: '往左', on: p.out === 'left' }, { act: 'bx:right', label: '往右', on: p.out !== 'left' }, ...(it ? [{ act: 'bout', label: '退出電池' }] : []), del] };
+    }
+    if (p.type === 'pad') {
+      const it = padItem(p);
+      return { desc: `${pname(p)} · ${p.belt ? (p.off ? '放行中：東西直接通過' : '擋住：東西停在上面等夾子，後面的排隊') + (it ? ' · 上面有' + itemName(it) : '') : '拖到輸送帶上'}`,
+        acts: p.belt ? [{ act: 'pd:hold', label: '擋住', on: !p.off }, { act: 'pd:pass', label: '放行', on: !!p.off }, del] : [del] };
+    }
+    if (p.type === 'rail') {
+      const n = s.parts.filter(q => q.type === 'claw' && q.rail === p.id).length;
+      return { desc: `${pname(p)} · 長 ${p.w}${n ? ` · 上面有 ${n} 個夾子` : ' · 把夾子放上來'} · 拖兩端調長度`, acts: [{ act: 'railw-', label: '短一點' }, { act: 'railw+', label: '長一點' }, del] };
+    }
+    if (p.type === 'claw') {
+      const R = railOf(p), f = clawFilter(p), it = p._it && s.items.find(i => i.id === p._it), pick = S.clawPick && S.clawPick.id === p.id && S.clawPick.which;
+      const stT = { idle: '待命（夾的位置有東西才出發）', go: '移動中', drop: '準備放下', down: it ? '往下放' : '往下夾', up: '往上收' }[p._st || 'idle'], bo = clawBoost(p);
+      const md = p.mode === 'sig' ? '收到訊號才跑一輪' : p.mode === 'off' ? '停止' : '自動一直跑';
+      return { desc: `${pname(p)} · ${R ? `在${pname(R)}上 · ${md} · ${stT}${it ? ' · 夾著' + itemName(it) : ''} · ${f ? '只夾' + (FILT_K.find(x => x[0] === (f.kind || 'battery')) || [0, '?'])[1] : '什麼都夾（上面可以裝篩選器）'}${bo ? ' · 加速模塊 ' + mulText(bo.mul) : ''} · 選取後可以直接拖「夾」「放」` : '放到平臺上才會動'}`,
+        acts: R ? [pick === 'a' ? { act: 'clpx', label: '點平臺上要夾的位置…', on: true } : { act: 'clpa', label: '設定夾的位置' },
+          pick === 'b' ? { act: 'clpx', label: '點平臺上要放的位置…', on: true } : { act: 'clpb', label: '設定放的位置' },
+          { act: 'cm:auto', label: '自動', on: p.mode !== 'sig' && p.mode !== 'off' }, { act: 'cm:sig', label: '等訊號', on: p.mode === 'sig' }, { act: 'cm:off', label: '停止', on: p.mode === 'off' },
+          { act: 'clgo', label: '跑一輪' }, del] : [del] };
     }
     if (p.type === 'stand') {
       const it = standItem(p), t = it && it.task && store.task(it.task);
@@ -2699,9 +3513,9 @@
     }
     if (p.type === 'text' && p.mon && sim.byId(s, p.mon)) {
       const P = parseProg(p.text), ok = P.filter(r => r.kind === 'rule').length, bad = P.filter(r => r.kind === 'bad').length;
-      return { desc: `${pname(p)} · ${pname(sim.byId(s, p.mon))}的程式 · ${ok} 條規則${bad ? ` · ${bad} 行看不懂（紅色 ?）` : ''}${ok ? '' : ' · 還沒有規則，每個東西通過都送訊號'}`, acts: [{ act: 'tedit', label: '編輯' }, { act: 'prog', label: '程式寫法' }, del] };
+      return { desc: `${pname(p)} · ${pname(sim.byId(s, p.mon))}的程式 · ${ok} 條規則${bad ? ` · ${bad} 行看不懂（紅色 ?）` : ''}${ok ? '' : ' · 還沒有規則，每個東西通過都送訊號'}`, acts: [{ act: 'tedit', label: '編輯' }, { act: 'tframe', label: '加框', on: !!p.frame }, { act: 'prog', label: '程式寫法' }, del] };
     }
-    if (p.type === 'text') return { desc: `${pname(p)} · 點一下已選取的文字可以編輯 · 貼著監測器放就變成程式`, acts: [{ act: 'tedit', label: '編輯' }, ...TEXT_COLORS.map(([k, n]) => ({ act: 'tc:' + k, label: n, on: (p.color || 'hi') === k, cls: 'tc-' + k })), del] };
+    if (p.type === 'text') return { desc: `${pname(p)} · 點一下已選取的文字可以編輯 · 貼著監測器放就變成程式`, acts: [{ act: 'tedit', label: '編輯' }, { act: 'tframe', label: '加框', on: !!p.frame }, ...TEXT_COLORS.map(([k, n]) => ({ act: 'tc:' + k, label: n, on: (p.color || 'hi') === k, cls: 'tc-' + k })), del] };
     if (p.type === 'clock') {
       if (p.link) { const t = store.task(p.link); return { desc: `${pname(p)} · 同步 ${t ? t.title : '?'}`, acts: [{ act: 'cunlink', label: '取消連接' }, del] }; }
       const acts = [5, 15, 25, 50].map(m => ({ act: 'cdur' + m, label: m + ' 分', on: p.dur === m * 60 }));
@@ -2721,18 +3535,19 @@
     if (p.type === 'box') {
       const n = sim.boxCount(s, p), o = sim.boxOutlet(s, p);
       return {
-        desc: `${pname(p)} · ${n}/${sim.BOX_MAX}${o ? ` · 疊在派發點 ${o.label} 上，自動放出` : ' · 出口' + OUT_T[p.out || 'down']}`,
-        acts: o ? [del] : [{ act: 'xone', label: '放出一個', cls: n ? 'go' : '' }, p._drain ? { act: 'xstop', label: '停止', on: true } : { act: 'xall', label: '全部放出' }, { act: 'rotout', label: '旋轉（R）' }, del]
+        desc: `${pname(p)} · ${n}/${sim.BOX_MAX} · ${boxOpen(p) ? '開著：一個一個放出去' : '關著：東西留在裡面'}${o ? ` · 疊在派發點 ${o.label} 上` : ' · 出口' + OUT_T[p.out || 'down']}`,
+        acts: [{ act: 'xg:open', label: '開', on: boxOpen(p) }, { act: 'xg:shut', label: '關', on: !boxOpen(p) }, ...(o ? [] : [{ act: 'xone', label: '放出一個', cls: n ? 'go' : '' }, { act: 'rotout', label: '旋轉（R）' }]),
+          { act: 'xr:one', label: '放出一個', on: p.rxm !== 'flip' }, { act: 'xr:flip', label: '切換開關', on: p.rxm === 'flip' }, del]
       };
     }
     if (p.type === 'boost') {
       const h = boostHost(p);
-      return { desc: `${pname(p)} · ${h ? (h.kind === 'lift' ? pname(h.e) : h.kind === 'gen' ? pname(h.g) : pname(h.m)) + ' ' + mulText(p.mul) : '沒接上（貼在馬達正下方、升降機下面，或放進生成器）'}`, acts: [...store.BOOST_MUL.map(m => ({ act: 'mul' + m, label: mulText(m), on: p.mul === m })), del] };
+      return { desc: `${pname(p)} · ${h ? (h.kind === 'lift' ? pname(h.e) : h.kind === 'gen' ? pname(h.g) : h.kind === 'claw' ? pname(h.c) : pname(h.m)) + ' ' + mulText(p.mul) : '沒接上（貼在馬達正下方、升降機下面、放進生成器，或放在夾子上面）'}`, acts: [...store.BOOST_MUL.map(m => ({ act: 'mul' + m, label: mulText(m), on: p.mul === m })), del] };
     }
     if (p.type === 'gen') {
       const b = genBoost(p), sec = genEvery(p) / 1000;
       return {
-        desc: `${pname(p)} · 生成${p.make === 'fe' ? '假能量塊' : '石頭'} · 每 ${sec < 1 ? sec.toFixed(2) : sec.toFixed(1)} 秒一個${b ? `（加速器 ${mulText(b.mul)}）` : ''}${p.off ? ' · 停止中' : p._full ? ` · 場上石頭超過 ${GEN_CAP} 顆，先暫停` : ''} · 出口${OUT_T[p.out || 'down']}`,
+        desc: `${pname(p)} · 生成${p.make === 'fe' ? '假能量塊' : '石頭'} · 每 ${sec < 1 ? sec.toFixed(2) : sec.toFixed(1)} 秒一個${b ? `（加速模塊 ${mulText(b.mul)}）` : ''}${p.off ? ' · 停止中' : p._full ? ` · 場上石頭超過 ${GEN_CAP} 顆，先暫停` : ''} · 出口${OUT_T[p.out || 'down']}`,
         acts: [{ act: 'gmrock', label: '石頭', on: p.make !== 'fe' }, { act: 'gmfe', label: '假能量塊', on: p.make === 'fe' }, p.off ? { act: 'gon', label: '開始', cls: 'go' } : { act: 'goff', label: '停止', on: true }, { act: 'rotout', label: '旋轉（R）' }, del]
       };
     }
@@ -2748,7 +3563,7 @@
       const c = p.link && sim.byId(s, p.link), d = p.det && sim.byId(s, p.det), rx = receivers(p), linking = S.linkMode && S.link && S.link.from === p.id, w = whenOf(p, c);
       const rules = progOf(p).reduce((a, t) => a + parseProg(t.text).filter(r => r.kind === 'rule').length, 0);
       const src = [d ? `接在${pname(d)}上（${rules ? `照程式 ${rules} 條規則` : '每個東西通過都送訊號'}）` : '', c ? `看著${pname(c)}，${w === 'n' ? `滿 ${p.n || 5} 個時` : whenLabel(c, w)}送訊號` : ''].filter(Boolean).join(' · ') || '還沒看著任何零件，也沒接檢測機';
-      const rxs = rx.length ? '收訊號：' + rx.map(q => `${pname(q)}（${RX_L[q.type]}）`).join('、') : '旁邊沒有會收訊號的零件（效果、火箭炮、暫存箱、生成器、馬達、時鐘、傳送門、彈射器、加速器、升降機，貼著放）';
+      const rxs = rx.length ? '收訊號：' + rx.map(q => `${pname(q)}（${rxLabel(q)}）`).join('、') : '旁邊沒有會收訊號的零件（效果生成器、火箭炮、箱子、生成器、馬達、時鐘、傳送門、彈射器、加速模塊、升降機，貼著放）';
       return {
         desc: `${pname(p)} · ${src} · ${rxs}`,
         acts: [linking ? { act: 'unlink', label: '點要看著的零件…', on: true } : { act: 'link', label: c ? '換一個看' : '看著…' }, ...(c ? [{ act: 'mnunlink', label: '解除' }] : []),
@@ -2764,7 +3579,12 @@
     }
     if (p.type === 'fx') {
       const n = s.parts.filter(m => m.type === 'monitor' && neighborsOf(m, 'fx').includes(p)).length;
-      return { desc: `${pname(p)} · 煙花 · ${btnIn(p) ? '按中間的按鈕放煙花' : '中間可以放按鈕'}${n ? ` · 貼著 ${n} 台監測器` : ' · 貼著監測器放就會收到訊號'}`, acts: [{ act: 'fxfw', label: '煙花', on: true }, del] };
+      const sm = p.mode === 'snd', what = sm ? `音效 ${(FX_SND.find(x => x[0] === (p.snd || 'ding')) || [0, '叮'])[1]} · 音高 ${(FX_PITCH.find(x => x[0] === (p.pitch || 0)) || [0, '中'])[1]}` : '煙花';
+      return { desc: `${pname(p)} · ${what} · ${btnIn(p) ? '按中間的按鈕觸發' : '中間可以放按鈕'}${n ? ` · 貼著 ${n} 台監測器` : ' · 貼著監測器放就會收到訊號'}`,
+        acts: [{ act: 'fxfw', label: '煙花', on: !sm }, { act: 'fxsnd', label: '音效', on: sm },
+          ...(sm ? FX_SND.map(([k, l]) => ({ act: 'fs:' + k, label: l, on: (p.snd || 'ding') === k })) : []),
+          ...(sm ? FX_PITCH.map(([k, l]) => ({ act: 'fp:' + k, label: l, on: (p.pitch || 0) === k })) : []),
+          { act: 'fxtest', label: sm ? '試聽' : '放一次' }, del] };
     }
     if (p.type === 'catapult') return { desc: `${pname(p)}${p.belt ? ' · 貼在輸送帶' : ''}${p.role === 'L' ? ' · 東西進杯子就彈出去' : ' · 飛到這裡'}${isOff(p) ? ' · 關閉中' : ''}`, acts: [{ act: 'poff', label: '關閉', on: isOff(p) }, del] };
     if (p.type === 'lift') {
@@ -2779,7 +3599,7 @@
   }
   // 零件設定：第一行名字＋刪除，第二行狀態，下面每一類選項自己一行、前面有小標
   const ACT_G = [
-    [/^(link|unlink|mnunlink|cunlink)$/, '連接'], [/^mw/, '時機'], [/^mn[-+]$/, '數量'], [/^poff$/, '開關'], [/^mntest$/, '測試'], [/^prog$/, '程式'],
+    [/^fxtest$/, '測試'], [/^fs:/, '聲音'], [/^fp:/, '音高'], [/^(link|unlink|mnunlink|cunlink)$/, '連接'], [/^mw/, '時機'], [/^mn[-+]$/, '數量'], [/^tframe$/, '外框'], [/^clp/, '位置'], [/^pd:/, '狀態'], [/^bd:/, '一顆亮多久'], [/^cbo:/, '出口'], [/^cbx$/, '電池'], [/^fr:/, '運行時間'], [/^fo:/, '退出方向'], [/^frx$/, '方塊'], [/^bx:/, '退出方向'], [/^bout$/, '電池'], [/^xg:/, '開關'], [/^xr:/, '收到訊號'], [/^cm:/, '運轉'], [/^clgo$/, '測試'], [/^railw/, '長度'], [/^poff$/, '開關'], [/^mntest$/, '測試'], [/^prog$/, '程式'],
     [/^dir-?\d/, '方向'], [/^ldir/, '方向'], [/^(rot|rotout|detrot)$/, '擺放'], [/^detw/, '長度'], [/^lw/, '寬度'],
     [/^rkpos|^rkdir/, '模式'], [/^rkaim/, '瞄準'], [/^tedit$/, '文字'], [/^tc:/, '顏色'],
     [/^cack|^crun|^cpause|^creset/, '計時'], [/^cdur/, '時間'], [/^unload/, '電池'], [/^x(one|all|stop)$/, '放出'],
@@ -2838,6 +3658,7 @@
     if (a === 'del') deletePart(p);
     else if (a === 'rot') rotatePortal(p);
     else if (a === 'tedit' && p.type === 'text') editText(p);
+    else if (a === 'tframe' && p.type === 'text') { p.frame = !p.frame; S.born[p.id] = performance.now(); store.dirty(); fire('ui:toggle', { on: p.frame }); }
     else if (a.startsWith('tc:') && p.type === 'text') { p.color = a.slice(3); S.born[p.id] = performance.now(); store.dirty(); fire('ui:toggle', { on: true }); }
     else if (a === 'rotout') rotateOut(p);
     else if (p.type === 'box' && a === 'xone') { if (!boxRelease(p)) say('箱子是空的', 'warn'); }
@@ -2861,10 +3682,29 @@
       const v = a.slice(3); if (a[1] === 'k') p.kind = v; else if (a[1] === 'y') { p.yes = v; if (p.no === v && v !== 'none') p.no = v === 'right' ? 'left' : 'right'; } else { p.no = v; if (p.yes === v && v !== 'none') p.yes = v === 'left' ? 'right' : 'left'; }
       store.dirty(); fire('ui:toggle', { on: true });
     }
+    else if (p.type === 'comb' && a.startsWith('cbo:')) { p.out = a.slice(4); store.dirty(); }
+    else if (p.type === 'comb' && a === 'cbx') combEject(p);
+    else if (p.type === 'frame' && a.startsWith('fr:')) { p.rate = +a.slice(3); store.dirty(); fire('ui:toggle', { on: true }); }
+    else if (p.type === 'frame' && a.startsWith('fo:')) { p.out = a.slice(3); store.dirty(); }
+    else if (p.type === 'frame' && a === 'frx') frameEject(p);
+    else if (p.type === 'beacon' && a.startsWith('bd:')) { p.dur = +a.slice(3); store.dirty(); fire('ui:toggle', { on: true }); }
+    else if (p.type === 'beacon' && a.startsWith('bx:')) { p.out = a.slice(3); store.dirty(); }
+    else if (p.type === 'beacon' && a === 'bout') beaconEject(p);
+    else if (p.type === 'pad' && a.startsWith('pd:')) { p.off = a === 'pd:pass'; store.dirty(); fire('ui:toggle', { on: !p.off }); }
+    else if (p.type === 'box' && a.startsWith('xg:')) { p.gate = a.slice(3); p._drain = false; store.dirty(); fire('ui:toggle', { on: p.gate === 'open' }); }
+    else if (p.type === 'box' && a.startsWith('xr:')) { if (a === 'xr:flip') p.rxm = 'flip'; else delete p.rxm; store.dirty(); }
+    else if (p.type === 'rail' && (a === 'railw-' || a === 'railw+')) { p.w = clamp(p.w + (a === 'railw+' ? 1 : -1), RAIL_MIN, Math.min(RAIL_MAX, st().grid.cols - p.x)); store.dirty(); fire('ui:toggle', { on: a === 'railw+' }); }
+    else if (p.type === 'claw' && (a === 'clpa' || a === 'clpb')) { S.clawPick = { id: p.id, which: a.slice(3) }; say(a === 'clpa' ? '點平臺上要夾的位置（Esc 取消）' : '點平臺上要放的位置（Esc 取消）'); }
+    else if (p.type === 'claw' && a === 'clpx') S.clawPick = null;
+    else if (p.type === 'claw' && a.startsWith('cm:')) { p.mode = a.slice(3); store.dirty(); fire('ui:toggle', { on: p.mode !== 'off' }); }
+    else if (p.type === 'claw' && a === 'clgo') { if (!clawStart(p)) say(p._st && p._st !== 'idle' ? `${pname(p)} 正在跑，等它回來` : '夾的位置下面沒有可以夾的東西', 'warn'); }
     else if (p.type === 'stand' && (a === 'sth-' || a === 'sth+')) { standHeight(p, standH(p) + (a === 'sth+' ? 1 : -1)); fire('ui:toggle', { on: a === 'sth+' }); }
     else if (p.type === 'det' && a === 'detrot') rotateDet(p);
     else if (p.type === 'det' && (a === 'detw-' || a === 'detw+')) { detResize(p, detLen(p) + (a === 'detw+' ? 1 : -1)); fire('ui:toggle', { on: a === 'detw+' }); }
-    else if (p.type === 'fx' && a === 'fxfw') { fire('ui:click'); say('目前的效果只有煙花'); }
+    else if (p.type === 'fx' && (a === 'fxfw' || a === 'fxsnd')) { p.mode = a === 'fxsnd' ? 'snd' : 'fw'; p._step = 0; store.dirty(); fire('ui:toggle', { on: p.mode === 'snd' }); }
+    else if (p.type === 'fx' && a.startsWith('fs:')) { p.snd = a.slice(3); p._step = 0; store.dirty(); triggerFx(p); }
+    else if (p.type === 'fx' && a.startsWith('fp:')) { p.pitch = +a.slice(3); store.dirty(); triggerFx(p); }
+    else if (p.type === 'fx' && a === 'fxtest') triggerFx(p);
     else if (p.type === 'gen' && (a === 'gmrock' || a === 'gmfe')) { p.make = a === 'gmfe' ? 'fe' : 'rock'; store.dirty(); fire('ui:toggle', { on: true }); }
     else if (p.type === 'boost' && a.startsWith('mul')) { p.mul = +a.slice(3); S.born[p.id] = performance.now(); store.dirty(); fire('ui:toggle', { on: p.mul >= 1 }); say(`${pname(p)} ${mulText(p.mul)}`); }
     else if (p.type === 'lift' && a.startsWith('ldir')) setLiftDir(p, a.slice(4));
@@ -2938,14 +3778,14 @@
   function renderWarehouse() {
     const T = store.state.tasks.filter(t => !t.fake), set = store.state.settings;
     const OS = outlets(), multi = OS.length > 1;
-    const sig = [S.tab, [...S.open].join(), S.sel ? S.sel.id : '', S.delConfirm || '', set.smart, Math.floor(Date.now() / 60000), OS.map(o => o.id + o.label).join(),
+    const sig = [S.tab, S.tab === 'stats' ? Math.floor(Date.now() / 1000) + (S.statAsk || '') : '', [...S.open].join(), S.sel ? S.sel.id : '', S.delConfirm || '', set.smart, Math.floor(Date.now() / 60000), OS.map(o => o.id + o.label).join(),
       T.map(t => [t.id, t.title, t.pri, t.auto, t.due, t.done, t.achievedAt, batteryWhere(t), chargeSeed(t), multi ? (outletOf(t) || {}).id : '', t.subs.map(sb => sb.id + sb.title + sb.pri + sb.done + subWhere(t, sb)).join()].join('~')).join('\n')].join('|');
     if (sig === S.whSig) return;
     S.whSig = sig;
     const live = T.filter(t => !t.achievedAt), ach = T.filter(t => t.achievedAt);
     for (const b of document.querySelectorAll('#wh [data-tab]')) {
       b.classList.toggle('on', b.dataset.tab === S.tab);
-      setText(b, b.dataset.tab === 'tasks' ? `任務 ${live.length}` : `完成 ${ach.length}`);
+      setText(b, b.dataset.tab === 'tasks' ? `任務 ${live.length}` : b.dataset.tab === 'stats' ? '成就' : `完成 ${ach.length}`);
     }
     $('cmd').hidden = S.tab !== 'tasks';
     const sb_ = $('smartBtn'); sb_.classList.toggle('on', set.smart); sb_.setAttribute('aria-pressed', set.smart);
@@ -2955,6 +3795,7 @@
     const vals = {}; for (const inp of ul.querySelectorAll('input[data-k]')) if (inp.type !== 'datetime-local') vals[inp.dataset.k] = inp.value;
     const fa = document.activeElement, fk = fa && ul.contains(fa) ? fa.dataset.k : null, fsel = fk && fa.type === 'text' ? fa.selectionStart : null;
     ul.textContent = '';
+    if (S.tab === 'stats') { renderStats(ul); return; }
     const dueOf = t => (t.due ? Date.parse(t.due) : Infinity);
     const list = S.tab === 'tasks'
       ? live.slice().sort((a, b) => store.pri(b) - store.pri(a) || dueOf(a) - dueOf(b) || (a.createdAt < b.createdAt ? -1 : 1))
@@ -2966,7 +3807,8 @@
       const row = mk('div', 'trow');
       const open = S.open.has(t.id), solo = !t.subs.length;
       const ach = S.tab === 'ach', w = batteryWhere(t), dl = ach ? null : dueLeft(t);
-      const bat = batSpan(t); if (w === 'slot') markCharging(bat, t);   // 在充電座上：頭尾金色，充電中跟充電座同步閃
+      const bat = batSpan(t); if (w === 'slot') markCharging(bat, t);
+      if (!ach && store.full(t)) { bat.classList.add('qa'); bat.title = '點兩下移到完成'; }   // 在充電座上：頭尾金色，充電中跟充電座同步閃
       const ttl = mk('button', 'ttl' + (S.delConfirm === t.id ? ' del' : ''), t.title, { act: 'open', k: t.id + 'open', del: t.id });
       ttl.title = t.title; ttl.setAttribute('aria-expanded', open);
       // 沒有子任務：第一格就是完成勾選；有子任務：「 + 」「 - 」，跟 [ ] 一樣寬
@@ -3058,6 +3900,21 @@
     S.whSig = '';
   });
   for (const b of document.querySelectorAll('#wh [data-tab]')) b.addEventListener('click', () => { S.tab = b.dataset.tab; });
+  // 清單會一直重畫，所以自己算兩下（同一個任務、350ms 內）
+  $('whList').addEventListener('pointerdown', e => {
+    const b = e.button === 0 && e.target.closest('.bat.qa'), li = b && b.closest('li[data-id]'); if (!li) return;
+    const id = li.dataset.id, now = performance.now(), q = S.qaTap;
+    if (q && q.id === id && now - q.t < 350) { S.qaTap = null; e.preventDefault(); quickAchieve(store.task(id)); }
+    else S.qaTap = { id, t: now };
+  });
+  // 成就：重置要按兩次（3 秒內）
+  $('whList').addEventListener('click', e => {
+    const b = e.target.closest('button[data-act="sreset"]'); if (!b) return;
+    const k = b.dataset.k, now = performance.now();
+    if (S.statAsk === k && now - S.statAskT < 3000) { const ss = stats(); ss[k] = 0; ss.since[k] = new Date().toISOString(); S.statAsk = null; store.dirty(); fire('ui:toggle', { on: false }); say('已重置'); }
+    else { S.statAsk = k; S.statAskT = now; }
+    S.whSig = null;
+  });
   $('whList').addEventListener('pointerover', e => { const li = e.target.closest('li[data-id]'); S.whHover = li ? li.dataset.id : null; });
   $('whList').addEventListener('pointerleave', () => { S.whHover = null; });
   function deleteSub(t, sb) {
@@ -3207,7 +4064,7 @@
     if (e.key === 'Escape' && S.aim) { S.aim = null; say('取消瞄準'); return; }
     if (e.key === 'Escape' && S.liftPick) { setLiftPick(null); say('取消放升降機'); return; }
     if (e.key === 'Escape' && S.multi) { S.multi = null; return; }
-    if (e.key === 'Escape') { if (!ctxMenu.hidden) hideCtx(); else if (!$('menuList').hidden) setMenu(false); else if (S.panel) closePanel(); else if (S.link || S.linkMode) setLinkMode(false); else S.sel = null; return; }
+    if (e.key === 'Escape') { if (!ctxMenu.hidden) hideCtx(); else if (!$('menuList').hidden) setMenu(false); else if (S.panel) closePanel(); else if (S.clawPick) S.clawPick = null; else if (S.link || S.linkMode) setLinkMode(false); else S.sel = null; return; }
     if (S.panel || e.target.closest('input,textarea,select')) return;
     if (e.key === 'Home') { centerView(); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) { e.preventDefault(); undoScene(e.key === 'y' || e.key === 'Y' || e.shiftKey); return; }
@@ -3322,6 +4179,11 @@
       autoDispatch(dt);
       tickDetectors(now);
       tickStands(now);
+      tickClaws(now);
+      tickPads();
+      tickBeacons(now);
+      tickCombs(now);
+      tickFrames(now);
     }
     updateOrigin();
     // 場景大小變了（面板收合、抽屜、視窗）：維持原本看著的中心
