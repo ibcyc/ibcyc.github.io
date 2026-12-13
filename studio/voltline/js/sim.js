@@ -291,6 +291,7 @@
         if (ev.lift) ev.lift(it, e, 'end');
       }
     }
+    const rails = st.parts.filter(p => p.type === 'rail');   // 平臺：東西掉上去會停在上面
     for (const it of items) {
       if (it._held || it.lift || it.fly) continue;
       if (it._lf > 0) it._lf -= dt;
@@ -310,8 +311,13 @@
         // 要從線的上方掉下來才算（剛從這個轉軸脫離、正好在線上的不算，免得又被同一條接回去）
         if (it.y < yb0 - 0.001 && ny >= yb1 && yb1 < ly) { ly = yb1; land = G; }
       }
-      if (land) { it.belt = land.id; it.s = Math.max(0, Math.min(land.L, (nx - land.x0) / (land.x1 - land.x0) * land.L)); it.vx = it.vy = 0; const p = sim.posOn(land, it.s); it.x = p.x; it.y = p.y; }
-      else { it.x = nx; it.y = ny; moving = true; }
+      if (land) { it.belt = land.id; it.s = Math.max(0, Math.min(land.L, (nx - land.x0) / (land.x1 - land.x0) * land.L)); it.vx = it.vy = 0; const p = sim.posOn(land, it.s); it.x = p.x; it.y = p.y; delete it.rest; continue; }
+      // 平臺頂端（第 p.y 列的上緣）：從上面掉下來、或本來就停在上面
+      let rest = null;
+      if (it.vy >= 0) for (const R of rails) { if (nx < R.x - 0.2 || nx > R.x + R.w + 0.2) continue; if (it.y <= R.y + 0.001 && ny >= R.y && (!rest || R.y < rest.y)) rest = R; }
+      if (rest) { const was = it.rest === rest.id && Math.abs(it.vx) < 0.05; it.y = rest.y; it.vy = 0; it.vx *= 0.8; if (Math.abs(it.vx) < 0.05) it.vx = 0; it.x = it.vx ? nx : it.x; it.rest = rest.id; if (!was) moving = true; continue; }
+      delete it.rest;
+      it.x = nx; it.y = ny; moving = true;
     }
 
     // 箱子：從上面的開口掉進去就收起來（滿了就彈開）

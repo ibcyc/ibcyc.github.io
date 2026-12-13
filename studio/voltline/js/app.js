@@ -1351,14 +1351,15 @@
       const yb = sim.yAt(G, x); if (yb != null && yb - 0.5 >= y0 - 0.05) at(yb - 0.5, true);
     }
     for (const q of s.parts) {
-      if (['belt', 'rail', 'claw', 'text', 'det', 'axle', 'lift', 'portal', 'catapult', 'pad'].includes(q.type) || ((q.type === 'filt' || q.type === 'boost') && q.claw)) continue;
+      if (q.type === 'rail') { if (x >= q.x && x < q.x + q.w && q.y >= y0 - 0.05) at(q.y, true); continue; }   // 平臺上面可以放東西
+      if (['belt', 'claw', 'text', 'det', 'axle', 'lift', 'portal', 'catapult', 'pad'].includes(q.type) || ((q.type === 'filt' || q.type === 'boost') && q.claw)) continue;
       if (q.type === 'box') { const G = sim.boxGeo(q, sim.boxCount(s, q)); if (x >= G.left && x <= G.right + 1 && G.top >= y0 - 0.05) at(G.top, true); continue; }
       if (q.type === 'beacon') { if (x >= q.x + 1 && x < q.x + BC_W - 1 && q.y + 1 >= y0 - 0.05) at(q.y + 1, true); continue; }
       const r = partRect(q); if (r && x >= r.x0 && x < r.x1 + 1 && r.y0 >= y0 - 0.05) at(r.y0, q.type === 'stand' || q.type === 'charger' || q.type === 'comb' || q.type === 'frame');
     }
     for (const it of s.items) {
       if (it === skipIt || it.box || it.claw || it.beacon || it.comb || it.frame || it.lift || it.fly) continue;
-      const B = sim.body(it, null); if (x >= B.x0 && x <= B.x1 && B.y0 >= y0 - 0.05) at(B.y0, !!(it.belt || it.stand));
+      const B = sim.body(it, null); if (x >= B.x0 && x <= B.x1 && B.y0 >= y0 - 0.05) at(B.y0, !!(it.belt || it.stand || it.rest));
     }
     return { y: best, ok };
   }
@@ -2658,7 +2659,7 @@
     if (p.type === 'frame') say('脈波框架：把脈波方塊放進來，能量用完前會一直發出脈波');
     if (p.type === 'beacon') say('成就燈塔：電池碰到就會自己裝上；監測器可以在沒電時送訊號叫夾子來換');
     if (p.type === 'pad') say(p.belt ? '夾取平臺：東西會停在上面等夾子，把夾子的「夾」對準它' : '夾取平臺：拖到輸送帶上');
-    if (p.type === 'rail') say('平臺：拖兩端調長度、拖中間移動；上面可以放夾子');
+    if (p.type === 'rail') say('平臺：拖兩端調長度、拖中間移動；下面可以掛夾子，上面可以放東西');
     if (p.type === 'claw') say(p.rail ? '夾子：選取後拖「夾」「放」兩個字設定位置；上面可以裝篩選器、加速模塊' : '夾子：放到平臺上');
     if (p.type === 'filt') say(p.claw ? '篩選器裝在夾子上：選要夾什麼' : p.box ? '篩選器裝上了：選要篩什麼、符合的和其他的各往哪邊出去' : '篩選器：拖到箱子的正下方或夾子上面裝上');
     if (p.type === 'stand') say('展示架：把電池丟到插座上就會插好；並排放會拼成一排，選取後上下拖插座調高度');
