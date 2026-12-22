@@ -19,7 +19,7 @@ function projectCatalog() {
   };
   // Image names are relative to assets/projects/. The first image is the cover.
   const works = [
-    { name:'Voltline', group:'Builds', art:'voltline', href:'/studio/voltline/', website:true,
+    { name:'Voltline', group:'Builds', art:'voltline', href:'https://voltline.ibcyc.com/', website:true,
       tag:'Gamified Task Tracker',
       description:'Tasks become batteries on a conveyor belt. Working charges them, deadlines rust them, '+
         'and full ones fuse into pulse cubes. Build the factory with claws, filters and detectors.' },
